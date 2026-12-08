@@ -30,7 +30,13 @@
   const R3D = C.render3d;
   // ?flat=1 强制 2D（3D 万一在某个机器上出问题，有个后路）
   const force2d = location.search.indexOf('flat') >= 0;
-  if (!force2d && canvas3d && R3D && R3D.available()) {
+  // 手机：启动时先不建 3D。整间台球厅的 WebGL 初始化 + 阴影贴图在手机上
+  // 既慢又烫，而手机横屏默认就该用 2D 俯视打。用户真要看 3D 时，
+  // toggle3d() 会按需 init（那条路本来就有）。
+  const mobileAtBoot = document.documentElement.classList.contains('mobile');
+  // 布局可以在运行中切换，所以提示文案每次现查 class，不用启动时的快照。
+  function mobileUI() { return document.documentElement.classList.contains('mobile'); }
+  if (!force2d && !mobileAtBoot && canvas3d && R3D && R3D.available()) {
     try {
       R3D.init(canvas3d);
       use3d = true;
@@ -1534,7 +1540,9 @@
     } else if (G.gameMode === 'respottedBlack') {
       showMsg('Respotted black', 'Pot the black to win the frame', 3200);
     } else {
-      showMsg('New frame', 'Aim with the mouse · set power on the bar · <em>Shoot</em> with Space', 3400);
+      showMsg('New frame', mobileUI()
+        ? 'Drag on the table to aim · set power on the bar · tap <em>Shoot</em>'
+        : 'Aim with the mouse · set power on the bar · <em>Shoot</em> with Space', 3400);
     }
 
     // 斯诺克开球：白球在 D 区内自由摆放。原来一开局就固定放在 CUE_START，
@@ -1544,8 +1552,9 @@
         G.cueBall && G.cueBall.isOnTable()) {
       G.state = 'placing';
       G.draggingCueBall = false;
-      showMsg('Cue ball in hand',
-        'Drag the white anywhere inside the D, then press <em>Space</em> to confirm', 5200);
+      showMsg('Cue ball in hand', mobileUI()
+        ? 'Drag the white anywhere inside the D, then tap <em>Confirm</em>'
+        : 'Drag the white anywhere inside the D, then press <em>Space</em> to confirm', 5200);
     }
     updateHUD();
     autoSaveGame();
@@ -2921,8 +2930,10 @@
     if (chip && silent) { chip.classList.remove('show'); return; }
     if (chip) {
       chip.textContent = on
-        ? tr('Aim locked · click to move · wheel or ← → to fine-tune')
-        : tr('Click the table to lock the aim');
+        ? tr(mobileUI()
+            ? 'Aim locked · tap to move · ← → to fine-tune'
+            : 'Aim locked · click to move · wheel or ← → to fine-tune')
+        : tr(mobileUI() ? 'Tap the table to lock the aim' : 'Click the table to lock the aim');
       chip.classList.toggle('locked', on);
       chip.classList.add('show');
       if (aimChipTimer) clearTimeout(aimChipTimer);
@@ -3039,9 +3050,19 @@
   // touchAimed：本次触摸到底是不是在瞄准 —— 不解锁那次抬手不能再把它锁回去，
   // 否则"点一下解锁"会被同一次触摸的 touchend 立刻撤销，等于点不动。
   let touchAimed = false;
+  let touchMoved = false;
+  let touchWasLocked = false;
+  // 双指缩放（mobile.js 接管）：只要这一次触摸里出现过第二根手指，
+  // 整次触摸就不再算"瞄准"，抬手也不能把方向锁上。
+  let touchMulti = false;
 
   canvas.addEventListener('touchstart', e => {
     e.preventDefault();
+    if (e.touches.length > 1) {
+      touchMulti = true;
+      touchAimed = false;
+      return;
+    }
     let p = cpos(e);
     if (G.plan) {
       if (use3d && orbitEnabled() && R3D && R3D.pickTable) {
@@ -3056,9 +3077,16 @@
     G.mx = p.x; G.my = p.y;
     if (!humanTurn()) return;
     if (G.state === 'aim' && G.cueBall.isOnTable()) {
-      if (G.aimLocked) { touchAimed = false; setAimLock(false); return; }
+      touchWasLocked = G.aimLocked;
+      touchMoved = false;
+      if (G.aimLocked) {
+        // 已锁定：这一下先解锁。如果接下来说的是拖动，就在同一次手势里
+        // 继续瞄准、抬手再锁上；如果只是点一下（没动），就停在解锁状态。
+        setAimLock(false);
+      } else {
+        aimAt(G.mx, G.my);
+      }
       touchAimed = true;
-      aimAt(G.mx, G.my);
     } else if (G.state === 'placing' && G.cueBall.isOnTable()) {
       const dx = G.mx - C.BAULK_X, dy = G.my - C.CY2;
       const inD = Math.hypot(dx, dy) <= C.DR && G.mx <= C.BAULK_X;
@@ -3070,22 +3098,35 @@
     }
   }, { passive: false });
 
-  canvas.addEventListener('touchend', () => {
+  canvas.addEventListener('touchend', e => {
     G.draggingCueBall = false;
+    if (touchMulti) {
+      if (!e.touches || e.touches.length === 0) touchMulti = false;
+      touchAimed = false;
+      return;
+    }
     if (!touchAimed) return;
     touchAimed = false;
     if (!humanTurn()) return;
-    if (G.state === 'aim' && G.cueBall.isOnTable()) setAimLock(true);
+    if (G.state === 'aim' && G.cueBall.isOnTable()) {
+      // 锁定状态的「点一下」= 纯解锁，不能再被这次抬手锁回去；
+      // 拖动过（哪怕是从锁定状态开始拖）就在抬手时锁住，和鼠标点台面一致。
+      if (!(touchWasLocked && !touchMoved)) setAimLock(true);
+    }
   }, { passive: false });
 
   canvas.addEventListener('touchmove', e => {
     e.preventDefault();
+    if (e.touches.length > 1) { touchMulti = true; touchAimed = false; return; }
+    if (touchMulti) return;
     if (orbitEnabled()) return;
     const p = cpos(e); G.mx = p.x; G.my = p.y;
     if (G.plan) return;
     if (!humanTurn()) return;
-    if (G.state === 'aim' && G.cueBall.isOnTable() && !G.aimLocked) aimAt(G.mx, G.my);
-    else if (G.state === 'placing' && G.cueBall.isOnTable() && G.draggingCueBall) {
+    if (G.state === 'aim' && G.cueBall.isOnTable() && !G.aimLocked) {
+      aimAt(G.mx, G.my);
+      touchMoved = true;
+    } else if (G.state === 'placing' && G.cueBall.isOnTable() && G.draggingCueBall) {
       const dx = G.mx - C.BAULK_X, dy = G.my - C.CY2;
       if (Math.hypot(dx, dy) <= C.DR && G.mx <= C.BAULK_X &&
           !C.ballOverlaps(G.balls, G.mx, G.my, G.cueBall)) {
@@ -3406,7 +3447,9 @@
       G.cueBall.vx = 0; G.cueBall.vy = 0;
       G.cueBall.wx = 0; G.cueBall.wy = 0; G.cueBall.wz = 0;
       updateHUD();
-      showMsg('Placing the cue ball', 'Drag inside the D, then press Space to confirm', 5000);
+      showMsg('Placing the cue ball', mobileUI()
+        ? 'Drag inside the D, then tap Confirm'
+        : 'Drag inside the D, then press Space to confirm', 5000);
     }
   });
 
@@ -3926,6 +3969,8 @@
     applySpectateMode();     // 观战中切视角：重挂/摘掉轨道相机
     refreshOrbitBtn();
     scheduleFit();           // 画布显示切换后重新按槽位等比适配
+    // 手机会在 3D 下禁用缩放；切回 2D 时恢复按钮状态
+    if (SNK.mobile && SNK.mobile.syncZoom) SNK.mobile.syncZoom();
   }
 
   dom.speedSelect.addEventListener('change', () => {
@@ -4283,6 +4328,8 @@
     refreshSoundUI();
     refreshOrbitBtn();
     renderSpinPad();
+    // 手机抽屉的标题/按钮文案也跟着切
+    if (SNK.mobile && SNK.mobile.refreshText) SNK.mobile.refreshText();
   }
 
   if (dom.langSelect) {

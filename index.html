@@ -2,12 +2,31 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0f0f1a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Snooker 147">
 <title>Snooker · AI 147</title>
 <!-- 字体先加载：Michelangelus 以 base64 内嵌在这份 CSS 里，
      所以双击打开（file://）也能生效 —— file:// 直接引 .ttf 会被 CORS 挡掉。 -->
 <link rel="stylesheet" href="css/fonts.css">
 <link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/mobile.css">
+<script>
+// 只认显式参数，不做任何设备/浏览器嗅探：
+//   index.html?layout=mobile   → 直接以手机布局打开
+//   index.html?layout=desktop  → 桌面布局（默认）
+// 手机/电脑共用一个页面，运行中可以在菜单里切换。
+(function () {
+  try {
+    if (new URLSearchParams(location.search).get('layout') === 'mobile') {
+      document.documentElement.classList.add('mobile');
+    }
+  } catch (e) { /* ignore */ }
+})();
+</script>
 </head>
 <body>
 
@@ -45,6 +64,10 @@
          微调（滚轮 / Shift+←→ / 力度条上的 ←→ 按钮）也会自动锁定。 -->
     <span class="aim-chip" id="aimChip"></span>
 
+    <!-- 手机版：桌面 HUD 里的这些下拉/开关都收进这里，
+         点右上角 ☰ 时整块搬进抽屉（见 js/mobile.js）。
+         桌面端 .hud-more 是 display:contents，子元素照旧直接排进 HUD 那一行。 -->
+    <div class="hud-more" id="hudMore">
     <!-- 座位 1 / 座位 2 -->
     <span class="hud-seat-label">1</span>
     <select class="mode-select" id="seatASelect"></select>
@@ -97,6 +120,16 @@
     <button class="mode-select sound-btn" id="bgmBtn" title="Background music only">BGM On</button>
     <input class="vol-range" id="volRange" type="range" min="0" max="1" step="0.05" value="0.7"
            title="Volume" aria-label="Volume">
+    </div><!-- /hud-more -->
+
+    <!-- 手机版常驻按钮：菜单 / 全屏（桌面端隐藏）。
+         全屏放在外面，不进抽屉 —— 它是随时要按的。 -->
+    <div class="hud-btns">
+      <button class="mobile-menu-btn" id="mobileMenuBtn" type="button"
+              aria-label="Menu" title="Menu">&#9776;</button>
+      <button class="mobile-quick-btn" id="mobileFullBtn" type="button"
+              aria-label="Fullscreen" title="Fullscreen">&#9974;</button>
+    </div>
   </div>
 
   <!-- 状态行：紧贴 HUD 下面，**台面之外**的一整行。
@@ -151,7 +184,9 @@
        第八轮先改成普通流，第九轮挪到**台面下方**，视线先看球台、再看控件。 -->
   <div class="control-bar" id="controlBar">
 
-    <!-- 加塞控制盘：内圈 = 击点，外圈下半圆 = 球杆俯仰 -->
+    <!-- 加塞控制盘：内圈 = 击点，外圈下半圆 = 球杆俯仰。
+         手机上**常驻**在底部控制条里：加塞是每一杆都可能调的频率，
+         收进抽屉会多两次点击。 -->
     <div class="spin-wrap">
       <canvas id="spinPad" width="220" height="220"></canvas>
       <div class="spin-info">
@@ -180,6 +215,8 @@
       <button class="shoot-btn" id="shootBtn" title="Space">Shoot</button>
     </div>
 
+    <!-- 手机版：桌面控制条下面这一组全部搬进抽屉，底部只留力度 + 出杆 -->
+    <div class="bar-more" id="barMoreRest">
     <!-- 辅助线模式 -->
     <select class="mode-select" id="guideSelect" title="Aiming guide (G)">
       <option value="0">Guide: Off</option>
@@ -215,6 +252,40 @@
     <button class="restart-btn" id="orbitBtn" title="Orbit the room (3D only)">3D Orbit</button>
     <button class="restart-btn" id="pauseBtn">Pause</button>
     <button class="restart-btn" id="restartBtn">Restart</button>
+    </div><!-- /bar-more (rest) -->
+
+    <!-- 桌面端显式切到手机布局。不做任何设备检测，这个按钮就是唯一入口；
+         手机布局下它由 CSS 隐藏，反向切换在手机抽屉里。 -->
+    <button class="restart-btn mobile-layout-btn" id="mobileLayoutBtn" type="button"
+            title="Switch to mobile layout">Mobile layout</button>
+  </div>
+
+  <!-- 手机版设置抽屉：桌面 HUD / 控制条里的进阶控件在手机上是搬进这里来的
+       （js/mobile.js 负责搬，CSS 负责长什么样）。点遮罩、点 ×、按 Esc 都能关。 -->
+  <div class="mobile-sheet" id="mobileSheet" hidden>
+    <div class="mobile-sheet-scrim" id="mobileScrim"></div>
+    <div class="mobile-sheet-panel" role="dialog" aria-modal="true" aria-label="Menu">
+      <div class="mobile-sheet-head">
+        <span class="mobile-sheet-title" id="mobileSheetTitle">Settings</span>
+        <div class="mobile-sheet-tools">
+          <button class="mobile-tool-btn" id="desktopLayoutBtn" type="button">Desktop layout</button>
+          <button class="mobile-tool-btn" id="mobileZoomBtn" type="button">Zoom 1&times;</button>
+          <button class="mobile-tool-btn mobile-tool-close" id="mobileCloseBtn" type="button"
+                  aria-label="Close">&times;</button>
+        </div>
+      </div>
+      <div class="mobile-sheet-body" id="mobileSheetBody"></div>
+      <div class="mobile-sheet-foot" id="mobileSheetFoot"></div>
+    </div>
+  </div>
+
+  <!-- 竖屏首次进入的轻提示：不弹窗、不挡台面，点一下本次不再出现 -->
+  <div class="rotate-tip" id="rotateTip" hidden>
+    <div class="rt-text">
+      <span class="rt-title" id="rotateTipTitle">Landscape works better</span>
+      <span class="rt-desc" id="rotateTipDesc">Turn the phone sideways and go fullscreen — the table gets much bigger.</span>
+    </div>
+    <button class="rt-btn" id="rotateTipBtn" type="button">Got it</button>
   </div>
 
   <!-- 球员对话气泡：位置固定在控制条上方，不参与布局，出现/消失不会让台面抖动 -->
@@ -351,6 +422,7 @@
 <script src="js/chatter.js"></script>
 <script src="js/tutorial.js"></script>
 <script src="js/main.js"></script>
+<script src="js/mobile.js"></script>
 <script src="js/selftest.js"></script>
 <script>
 // 控制条上的重新开局按钮（HUD 里的下拉是同一功能，两个入口都留着）

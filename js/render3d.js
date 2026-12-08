@@ -2897,6 +2897,10 @@
   //  低档只压阴影/像素比/浮尘，不压球和桌面的几何精度。
   // ================================================================
   function autoQuality() {
+    // 手机一律低档：iOS 没有 deviceMemory（默认 4）、安卓旗舰核心数又常报 8，
+    // 只看 cores/mem 会把手机误判成中高档，阴影贴图和 DPR 直接压垮帧率。
+    if (typeof document !== 'undefined' &&
+        document.documentElement.classList.contains('mobile')) return 'low';
     const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
     const mem = (typeof navigator !== 'undefined' && navigator.deviceMemory) || 4;
     if (cores <= 4 || mem <= 4) return 'low';

@@ -174,6 +174,19 @@ canvas#gc {
 /* 池球模式隐藏斯诺克单杆/最高分栏，避免把 Break/High 当成池球规则 */
 body.pool-mode .hud-break { display:none; }
 
+/* ---------- 手机版包一层，桌面端不改变任何排布 ---------- */
+/* display:contents 让包装 div 自己不生成盒子，子元素照旧是 .hud / .control-bar
+   的直接 flex 项 —— 加这层包装完全是为了手机版能把整组搬进抽屉。 */
+.hud-more, .bar-more { display:contents; }
+.mobile-menu-btn, .mobile-quick-btn, .hud-btns { display:none; }
+/* 桌面端显式的「切手机布局」入口；手机布局下由 mobile.css 隐藏。 */
+.mobile-layout-btn {
+  border-color:rgba(255,217,61,0.28);
+  color:rgba(255,217,61,0.78);
+  padding:3px 12px;
+}
+.mobile-layout-btn:hover { color:#ffd93d; border-color:rgba(255,217,61,0.55); }
+
 /* ---------- HUD ---------- */
 /* 注意：HUD 是 .game-wrap 的**普通流子元素**（不是 absolute），
    所以它占自己那一行，不会盖住台面。 */
