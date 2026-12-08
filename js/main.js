@@ -52,6 +52,7 @@
     turnLabel: $('turnLabel'),
     powerWrap: $('powerWrap'), powerFill: $('powerFill'),
     powerLabel: $('powerLabel'), powerValue: $('powerValue'),
+    aimReadout: $('aimReadout'),
     powerTrack: $('powerTrack'), powerKnob: $('powerKnob'), shootBtn: $('shootBtn'),
     statusLine: $('statusLine'), statusMain: $('statusMain'), statusPrev: $('statusPrev'),
     aimChip: $('aimChip'),
@@ -2786,6 +2787,15 @@
     // 显示和预览用 effectiveSpin() 夹；真正的击球由 strike() 再夹一次。
     refreshCueClear();
 
+    // 瞄准角度读数（度，三位小数）。0.001° 的微调需要这个反馈才有意义。
+    if (dom.aimReadout) {
+      const showAim = humanTurn() && G.state === 'aim' && G.cueBall && G.cueBall.isOnTable();
+      const txt = showAim
+        ? ((G.aimAngle * 180 / Math.PI + 360) % 360).toFixed(3) + '°'
+        : '';
+      if (dom.aimReadout.textContent !== txt) dom.aimReadout.textContent = txt;
+    }
+
     // 力度条：人类回合、瞄准中就显示（里面还有 "Shoot" 按钮）
     dom.powerWrap.classList.toggle('show',
       humanTurn() && (G.state === 'aim' || G.state === 'placing'));
@@ -3020,7 +3030,7 @@
     if (G.plan) return;
     if (!humanTurn() || G.state !== 'aim' || !G.cueBall.isOnTable()) return;
     e.preventDefault();                       // 别让页面跟着滚
-    const step = e.shiftKey ? 0.0002 : 0.0008;
+    const step = e.shiftKey ? C.AIM_STEP_FINE : C.AIM_STEP_COARSE;
     nudgeAim(e.deltaY < 0 ? -1 : 1, step);
   }, { passive: false });
 
@@ -3138,7 +3148,7 @@
     };
     const step = (fine) => {
       if (!ready()) return;
-      nudgeAim(dir, fine ? 0.0002 : 0.0008);
+      nudgeAim(dir, fine ? C.AIM_STEP_FINE : C.AIM_STEP_COARSE);
     };
     // 键盘可达性：Tab 到按钮后按 Enter/Space 只会触发 click，没有 pointer 事件。
     // 而 pointerdown 那一下之后浏览器**还会**补一个 click —— 用时间戳把那个尾巴认出来，
@@ -3154,7 +3164,7 @@
       delay = setTimeout(() => {
         delay = null;
         // 连发固定用中等步长：连发时还要按住 Shift 手会很别扭
-        rep = setInterval(() => { if (!ready()) { stop(); return; } nudgeAim(dir, 0.0008); }, 60);
+        rep = setInterval(() => { if (!ready()) { stop(); return; } nudgeAim(dir, C.AIM_STEP_COARSE); }, 60);
       }, 350);
     });
     btn.addEventListener('pointerup', stop);
@@ -3374,11 +3384,17 @@
         e.preventDefault();
       } else if (e.key === 'a' || e.key === 'A' || e.key === 'ArrowLeft') {
         e.preventDefault();
-        nudgeAim(-1, 0.0012);
+        nudgeAim(-1, C.AIM_STEP_COARSE);
       } else if (e.key === 'd' || e.key === 'D' || e.key === 'ArrowRight') {
         e.preventDefault();
-        nudgeAim(1, 0.0012);
+        nudgeAim(1, C.AIM_STEP_COARSE);
       }
+    }
+
+    // ---- 精调 0.001°：[ / ]（不按住时的单击也有效，按住会由浏览器重复触发）----
+    if (isAim) {
+      if (e.key === '[') { e.preventDefault(); nudgeAim(-1, C.AIM_STEP_FINE); }
+      if (e.key === ']') { e.preventDefault(); nudgeAim(1, C.AIM_STEP_FINE); }
     }
 
     if (isAim && G.gameMode === 'classic' && (e.key === 'p' || e.key === 'P') && !e.repeat &&

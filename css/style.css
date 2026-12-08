@@ -317,6 +317,13 @@ body.pool-mode .hud-break { display:none; }
 .nudge-btn:hover { background:rgba(255,255,255,0.14); color:#fff; }
 .nudge-btn:active { background:rgba(255,217,61,0.22); color:#ffd93d; }
 
+/* 瞄准角度读数：0.001° 精调需要看见角度变化 */
+.aim-readout {
+  min-width:78px; text-align:right; font-variant-numeric:tabular-nums;
+  font-size:12px; color:rgba(255,255,255,0.62); letter-spacing:0.3px;
+  align-self:center;
+}
+
 .shoot-btn {
   background:linear-gradient(180deg,#2ed573,#1aa352);
   border:none; color:#04240f; font-weight:800;
