@@ -114,6 +114,8 @@
       cuePotted: cue.potted,
       firstContactLabel: fc ? fc.label : null,
       firstContact: fc,
+      firstContactSpeed: ev.firstContactSpeed,
+      firstContactDir: ev.firstContactDir || null,
       afterLabels,
       finalBalls: world,
       cueIdx,

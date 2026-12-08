@@ -57,6 +57,11 @@
   // 满力 ≈ 36px/帧 ≈ 5.6 m/s；新行程模型（先滑动后滚动）下 ≈ 6740px，
   // 约 4.9 个台长——重杆能把白球打出去再绕回来，与真实量级一致。
   const MAX_POWER = 36;
+  // 新辅助线的母球轨迹上限：2.8 m。按 1360px / 3569mm 的比例换算。
+  const CUE_GUIDE_MAX = Math.round(2800 * SCALE);
+  // 目标球扇形半角：速度越快越窄（度）。
+  const FAN_HALF_FAST = 10;
+  const FAN_HALF_SLOW = 42;
   // 有效最小力度：低于它的出杆连轻微碰球都做不到，直接拒绝。
   const MIN_POWER = 1.5;
   const SPACING = BALL_D + 0.5;
@@ -242,6 +247,9 @@
   SNK.MIN_SPEED = MIN_SPEED;
   SNK.MAX_POWER = MAX_POWER;
   SNK.MIN_POWER = MIN_POWER;
+  SNK.CUE_GUIDE_MAX = CUE_GUIDE_MAX;
+  SNK.FAN_HALF_FAST = FAN_HALF_FAST;
+  SNK.FAN_HALF_SLOW = FAN_HALF_SLOW;
 
   // 瞄准微调步长（弧度）。粗调 0.05°，精调 0.001°（[ / ] 或 Shift+滚轮）。
   SNK.AIM_STEP_COARSE = 0.05 * Math.PI / 180;

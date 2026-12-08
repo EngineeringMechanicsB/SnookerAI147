@@ -2,6 +2,20 @@
 
 [English](CHANGELOG.md) | [简体中文](CHANGELOG.zh-CN.md)
 
+## 2026-12-08
+
+- Added a first-person view: eye 45 cm behind the cue ball at 1.10 m; pulls
+  back to 75 cm when the rest is used; after the shot the camera rises to
+  1.80 m and can be dragged around the table.
+- Cue and rest models scaled to real dimensions (cue ≈ 145 cm, rest ≈ 145 cm).
+- Mouse/touch aim in first person uses relative movement; click/tap locks the
+  aim. After a shot, drag orbits the table and the wheel zooms.
+- New default aiming guide: cue-ball path fades out after at most 2.8 m and the
+  first contacted ball shows a direction fan whose width narrows with speed.
+- Mobile layout: side rails on landscape, lower panel on portrait, large spin
+  pad (147/150 px) and a vertical power bar; spin pad no longer jumps on release.
+- Explicit desktop/mobile layout switch (no user-agent or pointer detection).
+
 ## 2026-11-18
 
 - AI legality guard: `guardDecision()` re-checks every shot with the same physics

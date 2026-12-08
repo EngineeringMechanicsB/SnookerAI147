@@ -346,11 +346,111 @@
     ctx.restore();
   }
 
-  // mode: 0 全无（调用方已拦）/ 1 只有母球 / 2 母球 + 第一颗被撞球 / 3 所有动的球
+  // 从轨迹点里截出前 maxLen 像素（母球辅助线最多 2.8m）
+  function clipPath(pts, maxLen) {
+    if (!pts || !pts.length) return [];
+    const out = [pts[0]];
+    let acc = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const d = Math.hypot(b.x - a.x, b.y - a.y);
+      if (acc + d <= maxLen) {
+        out.push(b); acc += d;
+      } else {
+        const t = (maxLen - acc) / Math.max(0.0001, d);
+        out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+        break;
+      }
+    }
+    return out;
+  }
+
+  // 母球渐变轨迹：越往后越淡，末端完全消失
+  function strokeFadePath(ctx, pts, maxLen) {
+    const cp = clipPath(pts, maxLen);
+    if (cp.length < 2) return;
+    let acc = 0;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 1; i < cp.length; i++) {
+      const a = cp[i - 1], b = cp[i];
+      const d = Math.hypot(b.x - a.x, b.y - a.y);
+      acc += d;
+      const t = Math.min(1, acc / maxLen);
+      const alpha = Math.pow(1 - t, 1.35);
+      if (alpha < 0.02) break;
+      ctx.strokeStyle = 'rgba(255,238,102,' + alpha.toFixed(3) + ')';
+      ctx.lineWidth = 3.0 - t * 1.0;
+      ctx.shadowColor = 'rgba(255,238,102,' + (alpha * 0.65).toFixed(3) + ')';
+      ctx.shadowBlur = 5;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 首碰目标球的出球方向扇形：速度越快，扇形越窄。
+  function drawContactFan(ctx, preview) {
+    const fc = preview && preview.firstContact;
+    const dir = preview && preview.firstContactDir;
+    if (!fc || !dir) return;
+    const speed = Number.isFinite(preview.firstContactSpeed) ? preview.firstContactSpeed : 6;
+    const fast = C.FAN_HALF_FAST, slow = C.FAN_HALF_SLOW;
+    const k = Math.max(0, Math.min(1, speed / 18));
+    const half = (slow - (slow - fast) * k) * Math.PI / 180;
+    const ang = Math.atan2(dir.y, dir.x);
+    const r = 150;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(fc.x, fc.y);
+    ctx.arc(fc.x, fc.y, r, ang - half, ang + half);
+    ctx.closePath();
+    const g = ctx.createRadialGradient(fc.x, fc.y, 2, fc.x, fc.y, r);
+    g.addColorStop(0, 'rgba(255,205,90,0.62)');
+    g.addColorStop(0.55, 'rgba(249,168,37,0.32)');
+    g.addColorStop(1, 'rgba(249,168,37,0)');
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,220,140,0.85)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    // 中轴短线，指出大概方向
+    ctx.beginPath();
+    ctx.moveTo(fc.x + Math.cos(ang) * 8, fc.y + Math.sin(ang) * 8);
+    ctx.lineTo(fc.x + Math.cos(ang) * (r * 0.82), fc.y + Math.sin(ang) * (r * 0.82));
+    ctx.strokeStyle = 'rgba(255,235,170,0.9)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // mode: 0 全无（调用方已拦）/ 1 只有母球 / 2 母球 + 第一颗被撞球 /
+  //       3 所有动的球 / 4 母球渐变 2.8m + 首碰球扇形（默认）
   function drawPreview(ctx, cueBall, preview, angle, mode) {
     if (!cueBall.isOnTable()) return;
-    mode = (mode === undefined || mode === null) ? 2 : mode;
+    mode = (mode === undefined || mode === null) ? 4 : mode;
     if (mode === 0) return;
+
+    if (mode === 4) {
+      if (preview && preview.cuePath && preview.cuePath.length > 1) {
+        strokeFadePath(ctx, preview.cuePath, C.CUE_GUIDE_MAX);
+        drawContactFan(ctx, preview);
+      } else {
+        const a = (angle === undefined || angle === null) ? 0 : angle;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1;
+        ctx.setLineDash([5, 8]);
+        ctx.beginPath();
+        ctx.moveTo(cueBall.x, cueBall.y);
+        ctx.lineTo(cueBall.x + Math.cos(a) * 240, cueBall.y + Math.sin(a) * 240);
+        ctx.stroke();
+        ctx.restore();
+      }
+      return;
+    }
 
     ctx.save();
     if (preview && preview.cuePath && preview.cuePath.length > 1) {
@@ -634,6 +734,64 @@
     return parts.join(' + ') || 'Centre';
   }
 
+
+  // 3D / 第一人称：把同一套「渐变 2.8m + 首碰扇形」投影到 2D 输入画布上。
+  // project(x,y) 由 render3d 提供，返回屏幕像素坐标或 null。
+  function drawGuideProjected(ctx, preview, project, maxLen) {
+    if (!preview || !preview.cuePath || preview.cuePath.length < 2) return;
+    const cp = clipPath(preview.cuePath, maxLen);
+    if (cp.length < 2) return;
+    let acc = 0;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    let prev = project(cp[0].x, cp[0].y);
+    for (let i = 1; i < cp.length; i++) {
+      const a = cp[i - 1], b = cp[i];
+      acc += Math.hypot(b.x - a.x, b.y - a.y);
+      const cur = project(b.x, b.y);
+      if (prev && cur) {
+        const t = Math.min(1, acc / maxLen);
+        const alpha = Math.pow(1 - t, 1.35) * 0.95;
+        if (alpha > 0.02) {
+          ctx.strokeStyle = 'rgba(255,238,102,' + alpha.toFixed(3) + ')';
+          ctx.lineWidth = 3.0 - t * 1.0;
+          ctx.beginPath();
+          ctx.moveTo(prev.x, prev.y);
+          ctx.lineTo(cur.x, cur.y);
+          ctx.stroke();
+        }
+      }
+      prev = cur;
+    }
+    // 首碰扇形
+    const fc = preview.firstContact, dir = preview.firstContactDir;
+    if (fc && dir) {
+      const apex = project(fc.x, fc.y);
+      const tip = project(fc.x + dir.x * 150, fc.y + dir.y * 150);
+      if (apex && tip) {
+        const r = Math.max(14, Math.hypot(tip.x - apex.x, tip.y - apex.y));
+        const ang = Math.atan2(tip.y - apex.y, tip.x - apex.x);
+        const speed = Number.isFinite(preview.firstContactSpeed) ? preview.firstContactSpeed : 6;
+        const k = Math.max(0, Math.min(1, speed / 18));
+        const half = ((C.FAN_HALF_SLOW - (C.FAN_HALF_SLOW - C.FAN_HALF_FAST) * k) * Math.PI) / 180;
+        ctx.beginPath();
+        ctx.moveTo(apex.x, apex.y);
+        ctx.arc(apex.x, apex.y, r, ang - half, ang + half);
+        ctx.closePath();
+        const g = ctx.createRadialGradient(apex.x, apex.y, 1, apex.x, apex.y, r);
+        g.addColorStop(0, 'rgba(255,205,90,0.5)');
+        g.addColorStop(1, 'rgba(249,168,37,0)');
+        ctx.fillStyle = g;
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,220,140,0.8)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
   SNK.render = {
     drawTable: drawTable,
     drawBall: drawBall,
@@ -643,6 +801,7 @@
     },
     drawTargets: drawTargets,
     drawPreview: drawPreview,
+    drawGuideProjected: drawGuideProjected,
     drawCue: drawCue,
     drawTrail: drawTrail,
     drawSpinPad: drawSpinPad,

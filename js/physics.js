@@ -506,6 +506,17 @@
     a.wz += 2.5 * Jt / BALL_R;
     b.wz += 2.5 * Jt / BALL_R;
 
+    // 首次接触后目标球的实际出球速度/方向：给新辅助线的扇形用。
+    // 只在第一次接触时记，之后其它碰撞不会覆盖。
+    if (ev && ev.firstContact && ev.firstContactSpeed === undefined) {
+      const fb = ev.firstContact;
+      const sp = Math.hypot(fb.vx, fb.vy);
+      ev.firstContactSpeed = sp;
+      if (sp > 0.001) {
+        ev.firstContactDir = { x: fb.vx / sp, y: fb.vy / sp };
+      }
+    }
+
     // 碰撞后把本子步剩下的 (1−t) 走完（用的是碰撞后的新速度）
     if (hitT >= 0 && hitT < 1) {
       const rest = (1 - hitT) * st;

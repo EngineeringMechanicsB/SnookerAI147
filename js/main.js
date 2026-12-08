@@ -68,7 +68,7 @@
     speedSelect: $('speedSelect'), pauseBtn: $('pauseBtn'),
     breakLabel: $('breakLabel'), highLabel: $('highLabel'), breakWord: $('breakWord'),
     spinText: $('spinText'), thinkLabel: $('thinkLabel'),
-    viewBtn: $('viewBtn'), orbitBtn: $('orbitBtn'),
+    viewBtn: $('viewBtn'), orbitBtn: $('orbitBtn'), fpBtn: $('fpBtn'),
     // 声音
     soundBtn: $('soundBtn'), bgmBtn: $('bgmBtn'), volRange: $('volRange'),
     // 光照氛围 / 画质
@@ -182,6 +182,7 @@
     highBreak: 0,
     currentPlayer: 0,
     state: 'aim',            // aim | powering | dragging | stroking | placing | moving | over
+    fpView: false,           // 第一人称视图（3D 透视，母球后方）
     aimAngle: 0,
     aimLocked: false,        // 瞄准是否被"定住"（点台面切换）。锁定期间鼠标移动不改方向
     power: 0,
@@ -198,7 +199,7 @@
     chalks: [],           // 库边粉块：{x,y,rot,css,hex}
     shotCount: 0,         // 距离下次出现粉块的杆数
     chalkAt: 14,
-    guideMode: 2,         // 辅助线：0 全无 / 1 只有母球 / 2 母球+第一颗 / 3 所有动的球
+    guideMode: 4,         // 辅助线：0 全无 / 1 母球 / 2 母球+首触 / 3 所有 / 4 渐变+扇形（默认）
     stroke: null,         // 出杆动画快照：{angle,power,spinX,spinY,pitchDeg,t,pull,fired}
     needRed: true,
     pottedRedThisTurn: false,
@@ -940,7 +941,7 @@
     G.spinX = Number.isFinite(spec.spinX) ? spec.spinX : 0;
     G.spinY = Number.isFinite(spec.spinY) ? spec.spinY : 0;
     G.pitchDeg = Number.isFinite(spec.pitchDeg) ? spec.pitchDeg : 0;
-    G.guideMode = Number.isFinite(spec.guideMode) ? spec.guideMode : 3;
+    G.guideMode = Number.isFinite(spec.guideMode) ? spec.guideMode : 4;
     if (dom.guideSelect) dom.guideSelect.value = String(G.guideMode);
     G.opening = false;
     G.cueInHand = false;
@@ -1296,8 +1297,8 @@
     G.spinX = s.shot.spinX || 0;
     G.spinY = s.shot.spinY || 0;
     G.pitchDeg = 0;
-    G.guideMode = 3;
-    if (dom.guideSelect) dom.guideSelect.value = '3';
+    G.guideMode = 4;
+    if (dom.guideSelect) dom.guideSelect.value = '4';
     const pct = Math.round(G.power / C.MAX_POWER * 100);
     const spin = plannerSpinText(s.shot);
     exitPlanner();
@@ -2613,6 +2614,7 @@
 
     // 3D 模式：台面/球/球杆全交给 three.js，#gc 只当透明输入层
     if (use3d) {
+      const pv3d = (G.state === 'aim' || G.state === 'powering' || G.state === 'dragging' || G.state === 'stroking') ? getPreview() : null;
       R3D.render({
         balls: G.balls,
         cueBall: G.cueBall,
@@ -2620,7 +2622,11 @@
         power: G.power,
         spinX: effSpin.sx, spinY: effSpin.sy,
         state: G.state,
-        preview: (G.state === 'aim' || G.state === 'powering' || G.state === 'dragging' || G.state === 'stroking') ? getPreview() : null,
+        humanTurn: humanTurn(),
+        fpView: !!G.fpView,
+        fpAim: !!G.fpView && humanTurn() && (G.state === 'aim' || G.state === 'powering' ||
+          G.state === 'dragging' || G.state === 'stroking' || G.state === 'placing'),
+        preview: pv3d,
         guideMode: G.guideMode,
         pitchDeg: effSpin.pitchDeg,
         tutorialZone: (G.tutorial && G.tutorial.zone) ? G.tutorial.zone : null,
@@ -2632,6 +2638,13 @@
         firstContact: live.firstContactBall,
         onLabel: (G.state === 'over') ? null : R.ballOn(publicState(), G.balls).label,
       });
+      // 新辅助线（渐变 + 扇形）在 3D / 第一人称里作为 2D 叠加层画在输入画布上，
+      // 这样投影、渐隐和扇形都能复用同一套 2D 代码。
+      if (G.guideMode === 4 && pv3d && R3D.projectTable) {
+        RENDER.drawGuideProjected(ctx, pv3d, function (x, y) {
+          return R3D.projectTable(x, y, 0.8);
+        }, C.CUE_GUIDE_MAX);
+      }
       return;
     }
 
@@ -2824,10 +2837,29 @@
 
   function updatePowerDisplay() {
     const pct = Math.round(G.power / C.MAX_POWER * 100);
-    dom.powerFill.style.width = pct + '%';
+    const vertical = document.documentElement.classList.contains('mobile');
+    if (vertical) {
+      // 手机：竖条在侧边，从下往上长
+      dom.powerFill.style.width = '100%';
+      dom.powerFill.style.height = pct + '%';
+      if (dom.powerKnob) {
+        dom.powerKnob.style.left = '50%';
+        dom.powerKnob.style.top = 'auto';
+        dom.powerKnob.style.bottom = 'calc(' + pct + '% - 11px)';
+        dom.powerKnob.style.transform = 'translateX(-50%)';
+      }
+    } else {
+      dom.powerFill.style.width = pct + '%';
+      dom.powerFill.style.height = '100%';
+      if (dom.powerKnob) {
+        dom.powerKnob.style.left = 'calc(' + pct + '% - 6px)';
+        dom.powerKnob.style.top = '50%';
+        dom.powerKnob.style.bottom = 'auto';
+        dom.powerKnob.style.transform = '';
+      }
+    }
     dom.powerValue.textContent = pct + '%';
     dom.powerLabel.style.opacity = G.power >= C.MIN_POWER ? '0' : '1';
-    if (dom.powerKnob) dom.powerKnob.style.left = 'calc(' + pct + '% - 6px)';
   }
 
   // ================================================================
@@ -2843,6 +2875,16 @@
 
   function humanTurn() {
     return G.players[G.currentPlayer].type === 'human';
+  }
+
+  // 第一人称：瞄准位（母球后方） vs 击球后环视位（180cm 绕台）
+  function fpAimActive() {
+    return !!G.fpView && humanTurn() &&
+      (G.state === 'aim' || G.state === 'powering' || G.state === 'dragging' ||
+       G.state === 'stroking' || G.state === 'placing');
+  }
+  function fpOrbitActive() {
+    return !!G.fpView && !fpAimActive();
   }
 
   // ----------------------------------------------------------------
@@ -2959,6 +3001,25 @@
     const p = cpos(e);
     G.mx = p.x; G.my = p.y;
     if (G.plan) return;
+    // 第一人称：鼠标相对移动转方向（点台面锁定后不再转）
+    if (G.fpView) {
+      if (!humanTurn() || powerDragging) return;
+      if (G.state === 'aim' && G.cueBall && G.cueBall.isOnTable() && !G.aimLocked) {
+        const dx = e.movementX || 0;
+        if (dx) G.aimAngle = C.normAngle(G.aimAngle + dx * 0.0026);
+      } else if (G.state === 'placing' && G.cueBall && G.cueBall.isOnTable() &&
+                 G.draggingCueBall && R3D && R3D.pickTable) {
+        const q = R3D.pickTable(e.clientX, e.clientY);
+        if (q) {
+          const dx = q.x - C.BAULK_X, dy = q.y - C.CY2;
+          if (Math.hypot(dx, dy) <= C.DR && q.x <= C.BAULK_X &&
+              !C.ballOverlaps(G.balls, q.x, q.y, G.cueBall)) {
+            G.cueBall.x = q.x; G.cueBall.y = q.y;
+          }
+        }
+      }
+      return;
+    }
     // 轨道视角下鼠标优先属于镜头，但**人类回合仍然可以瞄准**：
     // 透视机不能用屏幕坐标直接当台面坐标，改由 R3D.pickTable() 射线求交。
     // 按住拖拽时 pointermove 在转镜头，这里不抢 —— 松手后悬停即可继续瞄。
@@ -3000,6 +3061,28 @@
       handlePlannerClick(q.x, q.y);
       return;
     }
+    if (G.fpView) {
+      if (e.button !== 0) return;
+      if (G.plan && R3D && R3D.pickTable) {
+        const q = R3D.pickTable(e.clientX, e.clientY);
+        if (q) handlePlannerClick(q.x, q.y);
+        return;
+      }
+      if (!humanTurn() || !G.cueBall || !G.cueBall.isOnTable()) return;
+      if (G.state === 'aim') { setAimLock(!G.aimLocked); return; }
+      if (G.state === 'placing') {
+        const q = (R3D && R3D.pickTable) ? R3D.pickTable(e.clientX, e.clientY) : null;
+        if (q) {
+          const dx = q.x - C.BAULK_X, dy = q.y - C.CY2;
+          if (Math.hypot(dx, dy) <= C.DR && q.x <= C.BAULK_X &&
+              !C.ballOverlaps(G.balls, q.x, q.y, G.cueBall)) {
+            G.cueBall.x = q.x; G.cueBall.y = q.y; G.draggingCueBall = true;
+          }
+        }
+        return;
+      }
+      return;
+    }
     if (orbitEnabled()) return;
     if (e.button !== 0 || !humanTurn()) return;
     // 瞄准中：点台面 = 锁定 / 解锁（切换），不出杆。出杆只认空格和 Shoot 按钮，
@@ -3038,6 +3121,7 @@
   // 而 orbitEnabled() 要求 spectate()，所以两边不会同时命中。
   canvas.addEventListener('wheel', e => {
     if (orbitEnabled()) return;          // 轨道视角的滚轮是缩放镜头
+    if (G.fpView && fpOrbitActive()) { e.preventDefault(); if (R3D.firstPersonZoom) R3D.firstPersonZoom(e.deltaY > 0 ? 1.06 : 0.94); return; }
     if (G.plan) return;
     if (!humanTurn() || G.state !== 'aim' || !G.cueBall.isOnTable()) return;
     e.preventDefault();                       // 别让页面跟着滚
@@ -3051,6 +3135,8 @@
   // 否则"点一下解锁"会被同一次触摸的 touchend 立刻撤销，等于点不动。
   let touchAimed = false;
   let touchMoved = false;
+  let fpLastTouchX = 0;
+  let fpTouchOrbit = null;
   let touchWasLocked = false;
   // 双指缩放（mobile.js 接管）：只要这一次触摸里出现过第二根手指，
   // 整次触摸就不再算"瞄准"，抬手也不能把方向锁上。
@@ -3061,6 +3147,39 @@
     if (e.touches.length > 1) {
       touchMulti = true;
       touchAimed = false;
+      return;
+    }
+    if (G.fpView) {
+      if (G.plan && R3D && R3D.pickTable) {
+        const q = R3D.pickTable(e.touches[0].clientX, e.touches[0].clientY);
+        if (q) handlePlannerClick(q.x, q.y);
+        return;
+      }
+      // 击球后 / AI 回合：单指拖动绕台
+      if (!fpAimActive()) {
+        fpTouchOrbit = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        return;
+      }
+      if (!humanTurn() || !G.cueBall || !G.cueBall.isOnTable()) return;
+      if (G.state === 'aim') {
+        touchWasLocked = G.aimLocked;
+        touchMoved = false;
+        fpLastTouchX = e.touches[0].clientX;
+        if (G.aimLocked) setAimLock(false);
+        touchAimed = true;
+        return;
+      }
+      if (G.state === 'placing') {
+        const q = (R3D && R3D.pickTable) ? R3D.pickTable(e.touches[0].clientX, e.touches[0].clientY) : null;
+        if (q) {
+          const ddx = q.x - C.BAULK_X, ddy = q.y - C.CY2;
+          if (Math.hypot(ddx, ddy) <= C.DR && q.x <= C.BAULK_X &&
+              !C.ballOverlaps(G.balls, q.x, q.y, G.cueBall)) {
+            G.cueBall.x = q.x; G.cueBall.y = q.y; G.draggingCueBall = true;
+          }
+        }
+        return;
+      }
       return;
     }
     let p = cpos(e);
@@ -3100,6 +3219,7 @@
 
   canvas.addEventListener('touchend', e => {
     G.draggingCueBall = false;
+    if (fpTouchOrbit) { fpTouchOrbit = null; return; }
     if (touchMulti) {
       if (!e.touches || e.touches.length === 0) touchMulti = false;
       touchAimed = false;
@@ -3119,6 +3239,31 @@
     e.preventDefault();
     if (e.touches.length > 1) { touchMulti = true; touchAimed = false; return; }
     if (touchMulti) return;
+    if (G.fpView) {
+      const tp = e.touches[0];
+      if (fpTouchOrbit) {
+        const dx = tp.clientX - fpTouchOrbit.x, dy = tp.clientY - fpTouchOrbit.y;
+        fpTouchOrbit.x = tp.clientX; fpTouchOrbit.y = tp.clientY;
+        if (R3D && R3D.firstPersonOrbit) R3D.firstPersonOrbit(dx, dy);
+        return;
+      }
+      if (!humanTurn() || !G.cueBall || !G.cueBall.isOnTable()) return;
+      if (G.state === 'aim' && !G.aimLocked) {
+        const dx = tp.clientX - fpLastTouchX;
+        fpLastTouchX = tp.clientX;
+        if (dx) { G.aimAngle = C.normAngle(G.aimAngle + dx * 0.0035); touchMoved = true; }
+      } else if (G.state === 'placing' && G.draggingCueBall) {
+        const q = (R3D && R3D.pickTable) ? R3D.pickTable(tp.clientX, tp.clientY) : null;
+        if (q) {
+          const ddx = q.x - C.BAULK_X, ddy = q.y - C.CY2;
+          if (Math.hypot(ddx, ddy) <= C.DR && q.x <= C.BAULK_X &&
+              !C.ballOverlaps(G.balls, q.x, q.y, G.cueBall)) {
+            G.cueBall.x = q.x; G.cueBall.y = q.y;
+          }
+        }
+      }
+      return;
+    }
     if (orbitEnabled()) return;
     const p = cpos(e); G.mx = p.x; G.my = p.y;
     if (G.plan) return;
@@ -3141,10 +3286,13 @@
   // ================================================================
   //  输入：力度条（拖动改力度）+ 出杆按钮
   // ================================================================
-  function setPowerFromClientX(clientX) {
+  function setPowerFromClient(clientX, clientY) {
     if (!dom.powerTrack) return;
     const rect = dom.powerTrack.getBoundingClientRect();
-    const t = (clientX - rect.left) / Math.max(1, rect.width);
+    const vertical = document.documentElement.classList.contains('mobile');
+    const t = vertical
+      ? (rect.bottom - clientY) / Math.max(1, rect.height)
+      : (clientX - rect.left) / Math.max(1, rect.width);
     G.power = C.clamp(t, 0, 1) * C.MAX_POWER;
     updatePowerDisplay();
   }
@@ -3153,14 +3301,14 @@
     const onDown = (e) => {
       if (!humanTurn() || G.state !== 'aim') return;
       powerDragging = true;
-      setPowerFromClientX(e.touches ? e.touches[0].clientX : e.clientX);
+      setPowerFromClient(e.touches ? e.touches[0].clientX : e.clientX, e.touches ? e.touches[0].clientY : e.clientY);
       e.preventDefault();
     };
     dom.powerTrack.addEventListener('mousedown', onDown);
     dom.powerTrack.addEventListener('touchstart', onDown, { passive: false });
-    window.addEventListener('mousemove', e => { if (powerDragging) setPowerFromClientX(e.clientX); });
+    window.addEventListener('mousemove', e => { if (powerDragging) setPowerFromClient(e.clientX, e.clientY); });
     window.addEventListener('touchmove', e => {
-      if (powerDragging) setPowerFromClientX(e.touches[0].clientX);
+      if (powerDragging) setPowerFromClient(e.touches[0].clientX, e.touches[0].clientY);
     }, { passive: true });
     window.addEventListener('mouseup', () => { powerDragging = false; });
     window.addEventListener('touchend', () => { powerDragging = false; });
@@ -3283,12 +3431,28 @@
     };
     const onUp = () => { dragMode = null; };
 
-    spinPad.addEventListener('mousedown', e => { e.preventDefault(); onDown(e); });
-    spinPad.addEventListener('mousemove', e => { if (dragMode) onMove(e); });
-    window.addEventListener('mouseup', onUp);
-    spinPad.addEventListener('touchstart', e => { e.preventDefault(); onDown(e); }, { passive: false });
-    spinPad.addEventListener('touchmove', e => { e.preventDefault(); if (dragMode) onMove(e); }, { passive: false });
-    spinPad.addEventListener('touchend', onUp);
+    // 统一走 Pointer Events + 指针捕获：
+    //   · 手指/鼠标拖出圆盘以后仍然继续收到 move，不会半路丢事件；
+    //   · 抬手只结束拖动，不会在释放点再触发一次“按下”，
+    //     之前手指离开时加塞点瞬间跳一下就是这个原因。
+    spinPad.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      if (!canEdit()) return;
+      try { spinPad.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      onDown(e);
+    });
+    spinPad.addEventListener('pointermove', e => {
+      if (!dragMode) return;
+      e.preventDefault();
+      onMove(e);
+    });
+    const endDrag = e => {
+      if (!dragMode) return;
+      dragMode = null;
+      try { spinPad.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    };
+    spinPad.addEventListener('pointerup', endDrag);
+    spinPad.addEventListener('pointercancel', endDrag);
     spinPad.addEventListener('contextmenu', e => e.preventDefault());
   }
 
@@ -3356,7 +3520,7 @@
       if (e.key === 'ArrowUp') { e.preventDefault(); R3D.orbitNudge(0, -0.05, 0); return; }
       if (e.key === 'ArrowDown') { e.preventDefault(); R3D.orbitNudge(0, 0.05, 0); return; }
     }
-    if ((e.key === 'o' || e.key === 'O') && use3d && !spectate() && !e.repeat) {
+    if ((e.key === 'o' || e.key === 'O') && use3d && !spectate() && !G.fpView && !e.repeat) {
       e.preventDefault();
       setOrbitView(!orbitView);
       return;
@@ -3372,7 +3536,7 @@
     // ---- 辅助线切换（任何时候都能用，纯显示）----
     if ((e.key === 'g' || e.key === 'G') && !e.repeat) {
       e.preventDefault();
-      setGuideMode((G.guideMode + 1) % 4);
+      setGuideMode((G.guideMode + 1) % 5);
       return;
     }
 
@@ -3922,13 +4086,50 @@
   // ---- 主动 3D 轨道视角（第九轮）----
   // 默认的 3D 是"正上方正交俯视"，看起来仍像 2D；这个按钮把人送进斜视透视图，
   // 手打时也能看房间/家具/球的立体感。轨道视角下鼠标归镜头，瞄准先回俯视。
+  // ---- 第一人称视图 ----
+  function fpBtnText() { return G.fpView ? t('ui.fpExit') : t('ui.fp'); }
+
+  function refreshFpBtn() {
+    if (!dom.fpBtn) return;
+    const avail = !!(R3D && R3D.available());
+    dom.fpBtn.style.display = avail ? '' : 'none';
+    dom.fpBtn.textContent = fpBtnText();
+  }
+
+  function setFirstPerson(on) {
+    on = !!on;
+    if (on) {
+      if (!use3d) toggle3d();
+      if (!use3d || !R3D || !R3D.on || !R3D.setFirstPerson) {
+        showMsg('3D unavailable', 'First person needs WebGL / three.js', 2600);
+        return;
+      }
+      setOrbitView(false);
+      G.fpView = true;
+      R3D.setFirstPerson(true);
+      document.body.classList.add('fp-view');
+      if (dom.fpBtn) dom.fpBtn.textContent = fpBtnText();
+      showMsg('First person',
+        'Move the mouse to turn · click the table to lock · Space/Shoot to play', 4200);
+    } else {
+      G.fpView = false;
+      if (R3D && R3D.setFirstPerson) R3D.setFirstPerson(false);
+      document.body.classList.remove('fp-view');
+      if (R3D && R3D.resetView) R3D.resetView();
+      if (dom.fpBtn) dom.fpBtn.textContent = fpBtnText();
+    }
+    refreshFpBtn();
+    refreshOrbitBtn();
+    scheduleFit();
+  }
+
   function orbitBtnText() {
     return orbitView ? t('ui.topView') : t('ui.orbit');
   }
 
   function refreshOrbitBtn() {
     if (!dom.orbitBtn) return;
-    const show = use3d && !spectate() && R3D && R3D.available();
+    const show = use3d && !spectate() && !G.fpView && R3D && R3D.available();
     dom.orbitBtn.style.display = show ? '' : 'none';
     dom.orbitBtn.textContent = orbitBtnText();
   }
@@ -3962,12 +4163,14 @@
     if (use3d) refreshBoard3D(loadBoard());
     if (dom.viewBtn) dom.viewBtn.textContent = viewBtnText();
     if (!use3d) {
+      if (G.fpView) setFirstPerson(false);
       setOrbitView(false);                          // 2D 下没有镜头可转
       if (R3D.resetView) R3D.resetView();
     }
     refreshAmbienceUI();
     applySpectateMode();     // 观战中切视角：重挂/摘掉轨道相机
     refreshOrbitBtn();
+    refreshFpBtn();
     scheduleFit();           // 画布显示切换后重新按槽位等比适配
     // 手机会在 3D 下禁用缩放；切回 2D 时恢复按钮状态
     if (SNK.mobile && SNK.mobile.syncZoom) SNK.mobile.syncZoom();
@@ -4035,6 +4238,7 @@
   //  而观战时双方都是 AI → humanTurn() 恒为 false，所以两套手势不会打架。
   // ================================================================
   let orbitDrag = false, orbitPanning = false, orbitLX = 0, orbitLY = 0;
+  let fpDrag = false, fpLX = 0, fpLY = 0;
 
   // 自由镜头：观战自动开，人类回合由 3D Orbit 按钮主动开。
   // 第十轮起，主动轨道视角下人类**也能瞄准**：透视机不能用屏幕坐标直当台面坐标，
@@ -4050,14 +4254,26 @@
       if (use3d && R3D && R3D.available()) e.preventDefault();
     });
     canvas.addEventListener('wheel', e => {
+      if (G.fpView && fpOrbitActive() && R3D.firstPersonZoom) {
+        e.preventDefault();
+        R3D.firstPersonZoom(e.deltaY > 0 ? 1.06 : 0.94);
+        return;
+      }
       if (!orbitEnabled()) return;
       e.preventDefault();
       R3D.orbitZoom(e.deltaY > 0 ? 1.08 : 0.93);
     }, { passive: false });
 
     canvas.addEventListener('pointerdown', e => {
+      // 第一人称击球后 / AI 回合：拖动绕球台（180cm 高度）
+      if (G.fpView && fpOrbitActive()) {
+        fpDrag = true; fpLX = e.clientX; fpLY = e.clientY;
+        document.body.classList.add('dragging');
+        try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+        return;
+      }
       // 普通对局里右键/中键按下才进 3D；不由时间自动切。
-      if (use3d && R3D && R3D.available() && !orbitEnabled() &&
+      if (use3d && R3D && R3D.available() && !orbitEnabled() && !G.fpView &&
           (e.button === 2 || e.button === 1)) {
         setOrbitView(true);
         e.preventDefault();
@@ -4081,6 +4297,13 @@
     });
 
     canvas.addEventListener('pointermove', e => {
+      if (fpDrag) {
+        const dx = (e.movementX || (e.clientX - fpLX));
+        const dy = (e.movementY || (e.clientY - fpLY));
+        fpLX = e.clientX; fpLY = e.clientY;
+        if (R3D && R3D.firstPersonOrbit) R3D.firstPersonOrbit(dx, dy);
+        return;
+      }
       if (!orbitDrag) return;
       const dx = (e.movementX || (e.clientX - orbitLX));
       const dy = (e.movementY || (e.clientY - orbitLY));
@@ -4090,6 +4313,12 @@
     });
 
     const orbitEnd = (e) => {
+      if (fpDrag) {
+        fpDrag = false;
+        document.body.classList.remove('dragging');
+        try { canvas.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+        return;
+      }
       if (!orbitDrag) return;
       orbitDrag = false;
       document.body.classList.remove('dragging');
@@ -4198,16 +4427,16 @@
   //  下拉与 G 键同步；选择写进 localStorage。
   // ================================================================
   function setGuideMode(mode) {
-    G.guideMode = C.clamp(mode | 0, 0, 3);
-    try { localStorage.setItem('snk.guide', String(G.guideMode)); } catch (_) {}
+    G.guideMode = C.clamp(mode | 0, 0, 4);
+    try { localStorage.setItem('snk.guide2', String(G.guideMode)); } catch (_) {}
     if (dom.guideSelect) dom.guideSelect.value = String(G.guideMode);
   }
 
   if (dom.guideSelect) {
-    let saved = 2;
+    let saved = 4;
     try {
-      const v = localStorage.getItem('snk.guide');
-      if (v !== null) saved = C.clamp(parseInt(v, 10) || 0, 0, 3);
+      const v = localStorage.getItem('snk.guide2');
+      if (v !== null) saved = C.clamp(parseInt(v, 10) || 0, 0, 4);
     } catch (_) {}
     setGuideMode(saved);
     dom.guideSelect.addEventListener('change', () => {
@@ -4270,7 +4499,7 @@
       auto: 'gfx.auto', low: 'gfx.low', medium: 'gfx.medium', high: 'gfx.high',
     });
     setSelectTexts($('guideSelect'), {
-      0: 'guide.off', 1: 'guide.cue', 2: 'guide.first', 3: 'guide.all',
+      0: 'guide.off', 1: 'guide.cue', 2: 'guide.first', 3: 'guide.all', 4: 'guide.fan',
     });
     if (dom.breakWord) dom.breakWord.textContent = t('ui.break');
     if (dom.pauseBtn) dom.pauseBtn.textContent = G.paused ? t('ui.resume') : t('ui.pause');
@@ -4314,7 +4543,7 @@
       evening: t('amb.evening'), night: t('amb.night'),
     });
     setOptions($('guideSelect'), {
-      0: t('guide.off'), 1: t('guide.cue'), 2: t('guide.first'), 3: t('guide.all'),
+      0: t('guide.off'), 1: t('guide.cue'), 2: t('guide.first'), 3: t('guide.all'), 4: t('guide.fan'),
     });
     for (const sel of [dom.seatASelect, dom.seatBSelect]) {
       if (!sel) continue;
@@ -4327,6 +4556,7 @@
     updateBallCount();
     refreshSoundUI();
     refreshOrbitBtn();
+    refreshFpBtn();
     renderSpinPad();
     // 手机抽屉的标题/按钮文案也跟着切
     if (SNK.mobile && SNK.mobile.refreshText) SNK.mobile.refreshText();
@@ -4348,7 +4578,10 @@
     publicState: publicState,
     showMsg: showMsg,
     toggle3d: toggle3d,
+    setFirstPerson: setFirstPerson,
+    isFirstPerson: function () { return !!G.fpView; },
     is3d: function () { return use3d; },
+    updatePowerDisplay: updatePowerDisplay,
     spectate: spectate,
     toggleUiHidden: toggleUiHidden,
     showSummary: showSummary,
@@ -4369,7 +4602,11 @@
   if (dom.orbitBtn) {
     dom.orbitBtn.addEventListener('click', () => setOrbitView(!orbitView));
   }
+  if (dom.fpBtn) {
+    dom.fpBtn.addEventListener('click', () => setFirstPerson(!G.fpView));
+  }
   refreshOrbitBtn();
+  refreshFpBtn();
   if (canvas3d && !use3d) canvas3d.style.display = 'none';
   if (dom.modeSelect) dom.modeSelect.value = G.gameMode;
 

@@ -12,9 +12,13 @@ mobile share the same page; the layout can be switched from the UI at any time.
 
 ## Screenshots
 
-| 3D billiard room | Mobile landscape |
+| 3D billiard room | First person |
 |---|---|
-| ![3D room](docs/screenshots/desktop-3d.png) | ![Mobile landscape](docs/screenshots/mobile-landscape.png) |
+| ![3D room](docs/screenshots/desktop-3d.png) | ![First person](docs/screenshots/first-person.png) |
+
+| Mobile landscape | Mobile portrait |
+|---|---|
+| ![Mobile landscape](docs/screenshots/mobile-landscape.png) | ![Mobile portrait](docs/screenshots/mobile-portrait.png) |
 
 Mobile landscape demo:
 
@@ -43,9 +47,15 @@ Mobile landscape demo:
 - **Tutorial mode** — 4 lesson groups, 15 steps: single-ball spin, two-ball
   position, cushion spin and break-off. Each step has target rings, coach notes,
   an automatic demo and real-physics pass/fail checks.
-- **2D / 3D views** — 3D starts as a top-down orthographic view; right-drag or
-  `3D Orbit` enters the perspective camera. The room includes a bar, shelves,
-  bottles, lamps, pictures, a clock, a dartboard and a working leaderboard.
+- **2D / 3D / first-person views** — 3D starts as a top-down orthographic view;
+  right-drag or `3D Orbit` enters the perspective camera. `1st Person` puts the
+  eye 45 cm behind the cue ball at 1.10 m, pulls back to 75 cm when the rest is
+  needed, and rises to 1.80 m after the shot for a manual orbit around the table.
+  The room includes a bar, shelves, bottles, lamps, pictures, a clock, a dartboard
+  and a working leaderboard.
+- **Fade + fan aiming guide** (default) — the cue-ball path fades out after at
+  most 2.8 m; the first contacted ball shows a direction fan whose width narrows
+  as the ball's resulting speed increases. The older guide modes remain available.
 - **Procedural audio** — jazz BGM, cue/ball/cushion/pocket sounds and room
   ambience are synthesised with Web Audio. No audio files are shipped.
 - **Graphics quality** — Auto/Low/Medium/High; Auto picks a preset from CPU and
@@ -75,6 +85,8 @@ Mobile landscape demo:
 | 3D orbit camera | `O` |
 | Pause | `P` |
 | Hide / show UI (and browser fullscreen) | `H` or `Esc` |
+| First-person view | **1st Person** button; move the mouse to turn, click to lock |
+| Orbit after a shot | Drag the table (first person rises to 1.80 m) |
 | Planner | **Planner** button |
 | Tutorial | **Tutorial** button |
 | Save / load | **Saves** menu |
@@ -82,10 +94,11 @@ Mobile landscape demo:
 ## Mobile layout
 
 - **Landscape** — the table owns the centre. The left rail holds scores, break,
-  menu and fullscreen; the right rail holds a 106 px spin pad, power bar, aim
-  nudge and **Shoot**. Nothing overlaps the table except short status messages.
+  menu and fullscreen; the right rail holds a large spin pad (147 px on an
+  844 px viewport), a vertical power bar, aim nudge and **Shoot**. Nothing
+  overlaps the table except short status messages.
 - **Portrait** — the table sits in the upper half; scores, menu, fullscreen,
-  spin pad, power and shoot are all in the lower half.
+  spin pad (150 px), vertical power and shoot are all in the lower half.
 - **Aim** — drag on the table to aim, release to lock. Tapping while locked
   unlocks. Dragging while locked adjusts and re-locks in one gesture.
 - **Pinch zoom** — two-finger zoom/pan, 2D top view only (disabled in 3D,
@@ -100,7 +113,7 @@ Mobile controls:
 |---|---|
 | Aim | Drag on the table |
 | Lock / unlock | Tap the table |
-| Power | Drag the power bar |
+| Power | Drag the vertical power bar |
 | Shoot | **Shoot** button |
 | Fine-tune | `←` / `→` buttons beside the power bar |
 | Spin / pitch | Spin pad on the right rail (landscape) or lower panel (portrait) |

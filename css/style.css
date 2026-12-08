@@ -292,7 +292,7 @@ body.pool-mode .hud-break { display:none; }
   background:rgba(0,0,0,0.35);
 }
 .power-track {
-  width:260px; height:14px; cursor:pointer;
+  width:260px; height:14px; cursor:pointer; touch-action:none;
   background:rgba(0,0,0,0.5);
   border-radius:var(--r-pill); border:1px solid rgba(255,255,255,0.06);
   overflow:visible; position:relative;
@@ -600,7 +600,7 @@ body.aim-locked canvas#gc { cursor:default; }
 /* 缓冲区 220×220、显示 110×110：坐标换算在 main.js 里按 rect 缩放，不用改。
    外圈半环（俯仰）也在缓冲区里画，所以显示尺寸别改小到看不见刻度。 */
 #spinPad {
-  width:110px; height:110px; border-radius:50%;
+  width:110px; height:110px; border-radius:50%; touch-action:none;
   cursor:pointer; pointer-events:auto;
   background:rgba(0,0,0,0.28);
   box-shadow:0 4px 18px rgba(0,0,0,0.45);

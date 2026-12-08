@@ -15,7 +15,7 @@
 
   if (typeof THREE === 'undefined') {
     // 没加载到 three.js（比如 vendor 目录丢了）→ 优雅退化回 2D
-    SNK.render3d = {
+  SNK.render3d = {
       available: function () { return false; },
       on: false,
       render: function () {},
@@ -60,6 +60,15 @@
   //   camPersp  —— 观战用的透视相机，由手写轨道控制。
   // 分成两台（而不是一台插值）的意义：透视相机在结构上不可能泄漏到手动模式里。
   let camOrtho = null, camPersp = null;
+  let lastRenderCamera = null;       // 给 2D 叠加层做投影用
+  // ---- 第一人称 ----
+  let fpOn = false;                  // 用户显式切换的第一人称模式
+  let fpWasAim = true;               // 上一帧是否在瞄准位（用于进入/退出环视的过渡）
+  let camFP = null;                  // 第一人称专用透视机
+  let fpOrb = { az: -Math.PI / 2, r: 1400 };
+  let fpSnap = false;
+  let cueBackDist = Infinity;        // 白球身后到库边的距离（px），瞄准机位/架杆用
+  let cueRestVisible = false;
   let ready = false;
 
   // ---------- 观战镜头状态机 ----------
@@ -2650,11 +2659,13 @@
     const brassMat = new THREE.MeshStandardMaterial({ color: 0xb08a45, roughness: 0.32, metalness: 0.7 });
 
     // 杆头 → 杆尾：先角 → 前节 → 后节 → 握把 → 尾帽
-    cuePart(1.35, 1.35, 12, -12, new THREE.MeshStandardMaterial({ color: 0xe8dfc8, roughness: 0.35 }));
-    cuePart(2.15, 1.35, 430, -7 - 215, shaftMat);
-    cuePart(3.1, 2.15, 120, -437 - 60, buttMat);
-    cuePart(3.5, 3.1, 64, -557 - 32, wrapMat);
-    cuePart(3.9, 3.5, 24, -621 - 12, brassMat);
+    // 真实比例：职业杆约 1450mm。场景 1px = 2.62mm（1360px / 3569mm），
+    // 所以整根杆约 552px，按杆头→杆尾 10+365+102+54+20 分配。
+    cuePart(1.35, 1.35, 10, -5, new THREE.MeshStandardMaterial({ color: 0xe8dfc8, roughness: 0.35 }));
+    cuePart(2.15, 1.35, 365, -192.5, shaftMat);
+    cuePart(3.1, 2.15, 102, -426, buttMat);
+    cuePart(3.5, 3.1, 54, -504, wrapMat);
+    cuePart(3.9, 3.5, 20, -541, brassMat);
     cueMesh.castShadow = true;
     cueTilt.add(cueMesh);
 
@@ -2687,16 +2698,16 @@
       cueRest.add(prong);
     }
     // 架杆自己的长杆：从桥头往后伸，略微偏一个角度，看起来像另一根杆
-    const restShaft = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.8, 360, 10), restWood);
+    const restShaft = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.8, 500, 10), restWood);
     restShaft.rotation.z = Math.PI / 2;
     restShaft.rotation.y = 0.10;
-    restShaft.position.set(-190, 6, 19);
+    restShaft.position.set(-250, 6, 19);
     restShaft.castShadow = true;
     cueRest.add(restShaft);
     const restButt = new THREE.Mesh(new THREE.CylinderGeometry(3.0, 2.8, 28, 10), restBrass);
     restButt.rotation.z = Math.PI / 2;
     restButt.rotation.y = 0.10;
-    restButt.position.set(-373, 6, 37);
+    restButt.position.set(-505, 6, 37);
     cueRest.add(restButt);
     cueRest.visible = false;
     scene.add(cueRest);
@@ -2977,6 +2988,8 @@
     // 画布靠 CSS 等比缩放，宽高比恒定 → 不需要 resize 监听。
     camPersp = new THREE.PerspectiveCamera(45, W / H, 10, 14000);
     camPersp.up.set(0, 1, 0);
+    camFP = new THREE.PerspectiveCamera(52, W / H, 4, 14000);
+    camFP.up.set(0, 1, 0);
     // 第一视角相机 + 混合相机：两者都是透视，混合只做位置/四元数/FOV 插值。
     camShot = new THREE.PerspectiveCamera(62, W / H, 8, 14000);
     camShot.up.set(0, 1, 0);
@@ -3424,6 +3437,7 @@
 
   // 返回本帧真正要渲染的相机：需要时把 base 透视机与第一视角机混合。
   function shotRenderCamera() {
+    if (fpOn && camFP) return camFP;
     if (!perspCam) return camOrtho;
     if (!camShot || !camBlend || shotCam.w <= 0.001) return camPersp;
 
@@ -3864,7 +3878,7 @@
     const gmode = (view.guideMode === undefined || view.guideMode === null) ? 2 : view.guideMode;
     let guideUsed = 0;
     let dotUsed = 0;
-    if (pv && gmode > 0 && pv.cuePath && pv.cuePath.length > 1) {
+    if (pv && gmode > 0 && gmode !== 4 && pv.cuePath && pv.cuePath.length > 1) {
       const key = pv.cuePath.length + ':' +
         pv.cuePath[pv.cuePath.length - 1].x.toFixed(1) + ',' +
         pv.cuePath[pv.cuePath.length - 1].y.toFixed(1);
@@ -4019,11 +4033,12 @@
       cueGroup.position.y = BALL_R + 5;
 
       // 架杆：白球离"身后那条库"太远 → 在球杆中段支一个桥。
+      cueBackDist = backDist;
       if (cueRest) {
-        const restDist = Math.min(backDist - 24, 170);
+        const restDist = Math.min(backDist - 24, 105);
         // 只有白球确实离身后库边很远时才需要架杆；开局白球在 D 区，
         // 离库边只有 200 多像素，不应该一直顶着个木架子。
-        if (backDist > 470 && restDist > 80) {
+        if (backDist > 470 && restDist > 70) {
           cueRest.visible = true;
           cueRest.position.set(
             X(cb.x + bdx * restDist), 0.03, Z(cb.y + bdy * restDist)
@@ -4032,16 +4047,27 @@
         } else {
           cueRest.visible = false;
         }
+        cueRestVisible = !!cueRest.visible;
+      } else {
+        cueRestVisible = false;
       }
     } else {
       cueGroup.visible = false;
       if (cueRest) cueRest.visible = false;
+      cueRestVisible = false;
+      cueBackDist = Infinity;
     }
 
-    // 观战镜头的状态机（闲置→巡游、跟球、起飞阻尼）都在这里推进。
-    updateCamera(dt, balls);
-    // 偶尔插入的击球者第一视角；混合权重在这里推进。
-    updateShotCamera(dt, view);
+    // 第一人称：自己管相机；不跑观战轨道/随机跟拍。
+    if (fpOn) {
+      perspCam = true;
+      updateFirstPerson(dt, view);
+    } else {
+      // 观战镜头的状态机（闲置→巡游、跟球、起飞阻尼）都在这里推进。
+      updateCamera(dt, balls);
+      // 偶尔插入的击球者第一视角；混合权重在这里推进。
+      updateShotCamera(dt, view);
+    }
 
     // 吊灯只在**透视机**下露出来。俯视图下它们是压在台面上的三个大圆 ——
     // 正上方看过去，620px 高的灯罩就投影在台呢正中。藏的是外层 g 里的内层 vis，
@@ -4061,7 +4087,76 @@
     updateAmbient(perfNow());
 
     // 每帧只渲染一台相机：巡游/接管时是透视轨道机，其余永远是那台标定好的正交机
-    renderer.render(scene, shotRenderCamera());
+    lastRenderCamera = shotRenderCamera();
+    renderer.render(scene, lastRenderCamera);
+  }
+
+
+  // ================================================================
+  //  第一人称
+  //    · 瞄准：相机在白球后方 45cm（架杆时 75cm），眼高 1.10m；
+  //    · 击球/等待：升到 1.80m，绕球台中心手动环视。
+  // ================================================================
+  const fpTmp = new THREE.Vector3();
+
+  function firstPersonOrbit(dx, dy) {
+    fpOrb.az -= dx * 0.0055;
+    if (dy) fpOrb.r = Math.max(700, Math.min(3600, fpOrb.r * Math.exp(dy * 0.004)));
+  }
+  function firstPersonZoom(f) {
+    fpOrb.r = Math.max(700, Math.min(3600, fpOrb.r * f));
+  }
+
+  function updateFirstPerson(dt, view) {
+    if (!camFP) return;
+    const cb = view.cueBall;
+    const aim = !!view.fpAim && cb && cb.isOnTable();
+    const prevAim = fpWasAim;
+    if (aim) {
+      const a = view.aimAngle || 0;
+      const dx = Math.cos(a), dz = Math.sin(a);
+      let back = cueRestVisible ? 286 : 171;      // 75cm / 45cm
+      if (isFinite(cueBackDist)) back = Math.min(back, Math.max(46, cueBackDist - 14));
+      const px = X(cb.x) - dx * back;
+      const pz = Z(cb.y) - dz * back;
+      fpTmp.set(px, 90, pz);                      // 眼高 1.10m（台面 0.864m 之上）
+      if (fpSnap) { camFP.position.copy(fpTmp); fpSnap = false; }
+      else camFP.position.lerp(fpTmp, prevAim ? (1 - Math.exp(-dt * 24)) : (1 - Math.exp(-dt * 5)));
+      camFP.lookAt(X(cb.x) + dx * 1200, 8, Z(cb.y) + dz * 1200);
+      camFP.fov = 52;
+      camFP.updateProjectionMatrix();
+      fpWasAim = true;
+    } else {
+      if (prevAim) {
+        // 进入环视：以当前水平位置初始化绕台角度，避免镜头瞬移
+        fpOrb.az = Math.atan2(camFP.position.z, camFP.position.x);
+        fpOrb.r = Math.max(1100, Math.hypot(camFP.position.x, camFP.position.z));
+        fpWasAim = false;
+      }
+      fpTmp.set(Math.cos(fpOrb.az) * fpOrb.r, 357, Math.sin(fpOrb.az) * fpOrb.r); // 1.80m
+      if (fpSnap) { camFP.position.copy(fpTmp); fpSnap = false; }
+      else camFP.position.lerp(fpTmp, 1 - Math.exp(-dt * 3.6));
+      camFP.lookAt(0, 0, 0);
+      camFP.fov = 50;
+      camFP.updateProjectionMatrix();
+    }
+  }
+
+  function setFirstPerson(on) {
+    fpOn = !!on;
+    fpWasAim = true;
+    fpSnap = true;
+    if (fpOn) perspCam = true;
+  }
+
+  // 把台面坐标投影到画布像素坐标（给 2D 叠加的辅助线用）。
+  // 必须在 render() 之后调用：用的就是刚才渲染的那台相机。
+  function projectTable(x, y, h) {
+    if (!lastRenderCamera) return null;
+    const v = new THREE.Vector3(X(x), (h === undefined ? 0.8 : h), Z(y));
+    v.project(lastRenderCamera);
+    if (v.z < -1 || v.z > 1) return null;
+    return { x: (v.x + 1) * 0.5 * W, y: (1 - v.y) * 0.5 * H };
   }
 
   SNK.render3d = {
@@ -4071,6 +4166,11 @@
     render: render,
     setQuality: setQuality,
     quality: quality,
+    projectTable: projectTable,
+    setFirstPerson: setFirstPerson,
+    isFirstPerson: function () { return fpOn; },
+    firstPersonOrbit: firstPersonOrbit,
+    firstPersonZoom: firstPersonZoom,
     setLeaderboard: function (entries, title) {
       leaderboardEntries = (entries || []).slice(0, 8);
       drawLeaderboard(leaderboardEntries, title);

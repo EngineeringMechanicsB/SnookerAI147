@@ -224,7 +224,7 @@ html.mobile .control-bar {
           calc(env(safe-area-inset-left, 0px) + 8px);
   padding: 8px;
   display: grid;
-  grid-template-columns: 104px minmax(0, 1fr);
+  grid-template-columns: 158px minmax(0, 1fr);
   align-items: center;
   gap: 8px;
   background: rgba(9, 11, 19, 0.75);
@@ -236,9 +236,10 @@ html.mobile .control-bar .bar-more { display: none; }  /* 已搬进抽屉 */
 html.mobile .spin-wrap { flex: 0 0 auto; gap: 0; justify-content: center; }
 html.mobile .spin-info { display: none; }
 html.mobile #spinPad {
-  width: 96px;
-  height: 96px;
+  width: 150px;
+  height: 150px;
   box-shadow: none;
+  touch-action: none;
 }
 
 html.mobile .power-wrap {
@@ -250,29 +251,50 @@ html.mobile .power-wrap {
   border: 0;
   background: transparent;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  /* 竖条：左列是力度条，右列上方显示百分比、下方是微调；出杆占一整行 */
+  grid-template-columns: 52px minmax(0, 1fr);
+  grid-template-rows: auto auto;
   align-items: center;
 }
 html.mobile .power-wrap.show { border: 0; background: transparent; }
 html.mobile .power-track {
-  grid-column: 1 / -1;
-  width: 100%;
-  height: 26px;
+  grid-column: 1;
+  grid-row: 1;
+  width: 46px;
+  height: 120px;
   min-width: 0;
+  justify-self: center;
+  align-self: stretch;
 }
-html.mobile .power-knob { width: 22px; height: 22px; margin-top: -11px; left: -11px; }
-html.mobile .power-value { grid-column: 1; min-width: 0; font-size: 11px; text-align: left; }
-html.mobile .nudge-group { grid-column: 2; display: flex; gap: 6px; }
-html.mobile .nudge-btn { width: 42px; height: 42px; font-size: 17px; }
+html.mobile .power-fill {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 0;
+  border-radius: var(--r-pill);
+  background: linear-gradient(0deg, #ff4757, #ff9f43 35%, #ffd93d 60%, #2ed573);
+  transition: height 0.04s linear;
+}
+html.mobile .power-knob {
+  width: 24px; height: 24px;
+  left: 50%; bottom: -12px; top: auto;
+  margin-top: 0;
+  transform: translateX(-50%);
+}
+html.mobile .power-value { grid-column: 2; grid-row: 1; align-self: start; min-width: 0; font-size: 12px; text-align: left; }
+html.mobile .nudge-group { grid-column: 2; grid-row: 1; align-self: end; display: flex; gap: 5px; justify-content: flex-start; }
+html.mobile .nudge-btn { width: 36px; height: 36px; font-size: 15px; }
 html.mobile .aim-readout { display: none; }
 html.mobile .shoot-btn {
-  grid-column: 3;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  width: 100%;
   height: 44px;
-  padding: 0 18px;
+  padding: 0 14px;
   font-size: 13.5px;
-  flex: 0 0 auto;
 }
-html.mobile .power-label { font-size: 8px; letter-spacing: 1px; }
+html.mobile .power-label { display: none; }
 
 /* ================================================================
    横屏：左右侧栏
@@ -281,7 +303,7 @@ html.mobile .power-label { font-size: 8px; letter-spacing: 1px; }
    中间留给球台，三块互不遮挡。
    ================================================================ */
 @media (orientation: landscape) {
-  html.mobile { --side-w: 120px; }
+  html.mobile { --side-w: clamp(160px, 20vw, 200px); }
 
   html.mobile .stage {
     position: fixed;
@@ -341,27 +363,26 @@ html.mobile .power-label { font-size: 8px; letter-spacing: 1px; }
     border-radius: 14px;
   }
   html.mobile .spin-wrap { width: 100%; }
-  html.mobile #spinPad { width: 106px; height: 106px; margin: 0 auto; }
+  html.mobile #spinPad { width: calc(var(--side-w) - 22px); height: calc(var(--side-w) - 22px); margin: 0 auto; }
   html.mobile .power-wrap {
     width: 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 7px;
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    gap: 6px 6px;
     flex: 0 0 auto;
   }
-  html.mobile .power-track { width: 100%; }
-  html.mobile .power-value { text-align: center; }
-  html.mobile .nudge-group { justify-content: center; }
-  html.mobile .nudge-btn { width: 44px; height: 44px; }
-  html.mobile .shoot-btn { width: 100%; height: 46px; padding: 0; }
+  html.mobile .power-track { width: 42px; height: 116px; }
+  html.mobile .power-value { text-align: left; }
+  html.mobile .nudge-group { justify-content: flex-start; gap: 4px; }
+  html.mobile .nudge-btn { width: 34px; height: 34px; }
+  html.mobile .shoot-btn { width: 100%; height: 44px; padding: 0; }
 }
 
 /* 窄横屏：侧栏收窄，台面优先 */
 @media (orientation: landscape) and (max-width: 760px) {
-  html.mobile { --side-w: 108px; }
-  html.mobile #spinPad { width: 92px; height: 92px; }
-  html.mobile .nudge-btn { width: 40px; height: 40px; }
+  html.mobile { --side-w: 140px; }
+  html.mobile #spinPad { width: 138px; height: 138px; }
 }
 
 /* 对话气泡在手机上会压住底部控件，直接不做 */

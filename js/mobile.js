@@ -112,6 +112,7 @@
     html.classList.add('mobile');
     applyMobileDOM(true);
     resetZoom();
+    if (SNK.game && SNK.game.updatePowerDisplay) SNK.game.updatePowerDisplay();
     refreshText();
     if (window.dispatchEvent) window.dispatchEvent(new Event('resize'));
   }
@@ -122,6 +123,7 @@
     applyMobileDOM(false);
     html.classList.remove('mobile');
     resetZoom();
+    if (SNK.game && SNK.game.updatePowerDisplay) SNK.game.updatePowerDisplay();
     refreshText();
     if (window.dispatchEvent) window.dispatchEvent(new Event('resize'));
   }
