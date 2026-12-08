@@ -564,6 +564,12 @@ html.mobile .rotate-tip .rt-btn {
   font-size: 11px;
   cursor: pointer;
 }
+/* 很窄的竖屏：比分栏优先保住名字/分数/两个按钮，单杆栏先让位 */
+@media (orientation: portrait) and (max-width: 420px) {
+  html.mobile .hud-break { display: none; }
+  html.mobile .hud-name { max-width: 72px; }
+}
+
 /* 竖屏才提示横屏；横过来自己消失。
    竖屏放在下半屏（控制区上方），不压球台。 */
 @media (orientation: portrait) {
