@@ -465,6 +465,12 @@
     if (cueRef && ev && !ev.firstContact) {
       if (a === cueRef) ev.firstContact = b;
       else if (b === cueRef) ev.firstContact = a;
+      // 记下首次接触那一刻的位置：目标球之后会继续滚走，
+      // 用 finalBalls 的位置画扇形会跑到球最后停下的地方。
+      if (ev.firstContact) {
+        ev.firstContactX = ev.firstContact.x;
+        ev.firstContactY = ev.firstContact.y;
+      }
     }
 
     // 球球接触同样记录精确位置：两颗球都在**解出的接触构型**上留一个点，

@@ -116,6 +116,8 @@
       firstContact: fc,
       firstContactSpeed: ev.firstContactSpeed,
       firstContactDir: ev.firstContactDir || null,
+      firstContactX: ev.firstContactX,
+      firstContactY: ev.firstContactY,
       afterLabels,
       finalBalls: world,
       cueIdx,

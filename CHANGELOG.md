@@ -12,6 +12,9 @@
   aim. After a shot, drag orbits the table and the wheel zooms.
 - New default aiming guide: cue-ball path fades out after at most 2.8 m and the
   first contacted ball shows a direction fan whose width narrows with speed.
+  The fan is anchored at the contact position and projected on the table plane.
+- First-person keys: A/D or arrows aim, W/S or arrows set power, Q/E orbit
+  after the shot.
 - Mobile layout: side rails on landscape, lower panel on portrait, large spin
   pad (147/150 px) and a vertical power bar; spin pad no longer jumps on release.
 - Explicit desktop/mobile layout switch (no user-agent or pointer detection).

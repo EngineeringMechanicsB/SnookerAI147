@@ -3491,6 +3491,30 @@
       if (e.key === 'r' || e.key === 'R') { e.preventDefault(); if (!e.repeat) resetGame(); return; }
     }
 
+    // ---- 第一人称键盘 ----
+    // 瞄准：A/D 或 ←/→；力度：W/S 或 ↑/↓（沿用下面的默认键位）。
+    // Q/E 绕台；击球后 ←/→ 也能绕台，↑/↓ 调远近。
+    if (G.fpView) {
+      const qKey = e.key === 'q' || e.key === 'Q';
+      const eKey = e.key === 'e' || e.key === 'E';
+      if (!fpAimActive()) {
+        if (qKey || eKey || e.key === 'ArrowLeft' || e.key === 'ArrowRight' ||
+            e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          if (qKey || e.key === 'ArrowLeft') R3D.firstPersonOrbit(-26, 0);
+          else if (eKey || e.key === 'ArrowRight') R3D.firstPersonOrbit(26, 0);
+          else if (e.key === 'ArrowUp') R3D.firstPersonZoom(0.92);
+          else if (e.key === 'ArrowDown') R3D.firstPersonZoom(1.08);
+          return;
+        }
+      } else if (qKey || eKey) {
+        // 第一人称瞄球时，Q/E 不再改左右塞（那是桌面键位）；
+        // 架杆/出杆后再用 Q/E 绕台。
+        e.preventDefault();
+        return;
+      }
+    }
+
     // ---- 观战热键（与回合无关）----
     if (spectate()) {
       if (e.key === 'h' || e.key === 'H' || e.key === 'Escape') {
@@ -4110,7 +4134,7 @@
       document.body.classList.add('fp-view');
       if (dom.fpBtn) dom.fpBtn.textContent = fpBtnText();
       showMsg('First person',
-        'Move the mouse to turn · click the table to lock · Space/Shoot to play', 4200);
+        'A/D aim · W/S power · Q/E or drag to orbit after the shot · Space/Shoot to play', 4200);
     } else {
       G.fpView = false;
       if (R3D && R3D.setFirstPerson) R3D.setFirstPerson(false);

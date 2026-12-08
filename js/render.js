@@ -403,12 +403,14 @@
     const half = (slow - (slow - fast) * k) * Math.PI / 180;
     const ang = Math.atan2(dir.y, dir.x);
     const r = 150;
+    const ax = Number.isFinite(preview.firstContactX) ? preview.firstContactX : fc.x;
+    const ay = Number.isFinite(preview.firstContactY) ? preview.firstContactY : fc.y;
     ctx.save();
     ctx.beginPath();
-    ctx.moveTo(fc.x, fc.y);
-    ctx.arc(fc.x, fc.y, r, ang - half, ang + half);
+    ctx.moveTo(ax, ay);
+    ctx.arc(ax, ay, r, ang - half, ang + half);
     ctx.closePath();
-    const g = ctx.createRadialGradient(fc.x, fc.y, 2, fc.x, fc.y, r);
+    const g = ctx.createRadialGradient(ax, ay, 2, ax, ay, r);
     g.addColorStop(0, 'rgba(255,205,90,0.62)');
     g.addColorStop(0.55, 'rgba(249,168,37,0.32)');
     g.addColorStop(1, 'rgba(249,168,37,0)');
@@ -419,8 +421,8 @@
     ctx.stroke();
     // 中轴短线，指出大概方向
     ctx.beginPath();
-    ctx.moveTo(fc.x + Math.cos(ang) * 8, fc.y + Math.sin(ang) * 8);
-    ctx.lineTo(fc.x + Math.cos(ang) * (r * 0.82), fc.y + Math.sin(ang) * (r * 0.82));
+    ctx.moveTo(ax + Math.cos(ang) * 8, ay + Math.sin(ang) * 8);
+    ctx.lineTo(ax + Math.cos(ang) * (r * 0.82), ay + Math.sin(ang) * (r * 0.82));
     ctx.strokeStyle = 'rgba(255,235,170,0.9)';
     ctx.lineWidth = 1.4;
     ctx.stroke();
@@ -767,26 +769,44 @@
     // 首碰扇形
     const fc = preview.firstContact, dir = preview.firstContactDir;
     if (fc && dir) {
-      const apex = project(fc.x, fc.y);
-      const tip = project(fc.x + dir.x * 150, fc.y + dir.y * 150);
-      if (apex && tip) {
-        const r = Math.max(14, Math.hypot(tip.x - apex.x, tip.y - apex.y));
-        const ang = Math.atan2(tip.y - apex.y, tip.x - apex.x);
-        const speed = Number.isFinite(preview.firstContactSpeed) ? preview.firstContactSpeed : 6;
-        const k = Math.max(0, Math.min(1, speed / 18));
-        const half = ((C.FAN_HALF_SLOW - (C.FAN_HALF_SLOW - C.FAN_HALF_FAST) * k) * Math.PI) / 180;
+      const ax = Number.isFinite(preview.firstContactX) ? preview.firstContactX : fc.x;
+      const ay = Number.isFinite(preview.firstContactY) ? preview.firstContactY : fc.y;
+      const speed = Number.isFinite(preview.firstContactSpeed) ? preview.firstContactSpeed : 6;
+      const k = Math.max(0, Math.min(1, speed / 18));
+      const half = ((C.FAN_HALF_SLOW - (C.FAN_HALF_SLOW - C.FAN_HALF_FAST) * k) * Math.PI) / 180;
+      const ang = Math.atan2(dir.y, dir.x);
+      // 透视下台面扇形会被压扁，投影版半径比 2D 版大一些才看得清
+      const r = 260;
+      // 扇形是**台面平面上的多边形**：把扇形的每个采样点都投影到屏幕，
+      // 得到透视下应有的椭圆扇面，而不是屏幕坐标里硬画一个圆。
+      const apex = project(ax, ay);
+      const edge = [];
+      const N = 20;
+      for (let i = 0; i <= N; i++) {
+        const a = ang - half + (2 * half) * i / N;
+        const p = project(ax + Math.cos(a) * r, ay + Math.sin(a) * r);
+        if (p) edge.push(p);
+      }
+      if (apex && edge.length > 2) {
         ctx.beginPath();
         ctx.moveTo(apex.x, apex.y);
-        ctx.arc(apex.x, apex.y, r, ang - half, ang + half);
+        for (const p of edge) ctx.lineTo(p.x, p.y);
         ctx.closePath();
-        const g = ctx.createRadialGradient(apex.x, apex.y, 1, apex.x, apex.y, r);
-        g.addColorStop(0, 'rgba(255,205,90,0.5)');
-        g.addColorStop(1, 'rgba(249,168,37,0)');
-        ctx.fillStyle = g;
+        ctx.fillStyle = 'rgba(255,196,80,0.32)';
         ctx.fill();
-        ctx.strokeStyle = 'rgba(255,220,140,0.8)';
+        ctx.strokeStyle = 'rgba(255,225,150,0.85)';
         ctx.lineWidth = 1.5;
         ctx.stroke();
+        // 中轴
+        const tip = project(ax + Math.cos(ang) * r * 0.82, ay + Math.sin(ang) * r * 0.82);
+        if (tip) {
+          ctx.beginPath();
+          ctx.moveTo(apex.x, apex.y);
+          ctx.lineTo(tip.x, tip.y);
+          ctx.strokeStyle = 'rgba(255,235,170,0.9)';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
       }
     }
     ctx.restore();

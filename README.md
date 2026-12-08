@@ -85,8 +85,8 @@ Mobile landscape demo:
 | 3D orbit camera | `O` |
 | Pause | `P` |
 | Hide / show UI (and browser fullscreen) | `H` or `Esc` |
-| First-person view | **1st Person** button; move the mouse to turn, click to lock |
-| Orbit after a shot | Drag the table (first person rises to 1.80 m) |
+| First-person view | **1st Person** button; A/D or ←/→ aim, W/S or ↑/↓ power, mouse also turns; click to lock |
+| Orbit after a shot | Q/E, ←/→, or drag the table (first person rises to 1.80 m) |
 | Planner | **Planner** button |
 | Tutorial | **Tutorial** button |
 | Save / load | **Saves** menu |
