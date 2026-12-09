@@ -176,3 +176,53 @@ v = vmin + (vmax - vmin) * (1 - e^(-t / 0.9))
 
 `chatter.js` 的球员台词是规则触发的固定文本，不是 LLM 生成；有冷却和去重，
 观战双方 AI 也会对话。
+
+## 13. 3D 点击物件与两个新弹层
+
+3D Orbit / 第一人称下，点击由 `render3d.pokeObject()` 做射线拾取，返回
+`userData.interact`；`main.js` 在 `canvas pointerdown` 里分派：
+
+| 物件 | 返回 | 行为 |
+|---|---|---|
+| 排行榜黑板 | `board` | `openBoard(null)` |
+| 立式钢琴 | `piano` | `openSongMenu()` |
+| 挂历 | `calendar` | `openCalendar()` |
+| 挂钟 | `clock` | `openCalendar()` |
+| 酒杯/吊灯/花瓶 | `glass`/`lamp`/`vase` | 轻微晃动 |
+
+### 选曲弹层 `#songOverlay`
+
+![选曲弹层](screenshots/song-menu.png)
+
+- `main.js` 的 `openSongMenu()` 从 `SNK.bgm.tracks()` 生成列表；
+  每项显示当前语言曲名、另一语言名、来源/版权行。
+- 点击一项：`SNK.bgm.setTrack(id)` → `resume()` → 关闭 → 状态行
+  `♪ 曲名`。
+- 样式 `.song-card/.song-list/.song-item`；竖屏/横屏、桌面都验证过。
+- 钢琴不再“点一下切下一首”；循环切歌只保留 `SNK.bgm.nextTrack()` 给测试。
+
+### 日期弹层 `#calendarOverlay`
+
+- `openCalendar()` 读 `new Date()`，画 7 列月历，今天高亮；`calClock`
+  显示 `HH:MM:SS`，每秒刷新。
+- 关闭时清 `setInterval`，避免后台继续跑。
+
+### 手机适配
+
+- 两个弹层都复用 `.summary-overlay` / `.summary-card`，因此天然获得
+  fixed 铺满、安全区、内部滚动、横屏 sticky 按钮。
+- 矮屏（<430px 高）选曲列表 `max-height:52vh`，卡片自身可滚。
+- 手机点钢琴/挂历要确保 `#gc` 输入层在 Orbit/第一人称下铺满视口，
+  坐标才能和 `#gc3d` 对齐（见 `mobile.css` 的 `body.mobile-3d` 规则）。
+
+## 14. 相机夹紧（交互相关）
+
+用户能看到“视角穿墙”，所以 `render3d.clampCameraToRoom()` 在 Orbit 和
+第一人称每帧夹紧：
+
+- 墙内留 110px 相机半径；
+- 吧台、钢琴、随机圆桌是碰撞体；
+- 天花板不封顶（竖屏全屏俯拍需要），但相机最低不穿地板。
+
+这不是 UI 逻辑，但会影响拖动/缩放的手感：拉远到墙边会停住，不会继续
+穿出房间。

@@ -395,6 +395,73 @@
   let nextStepTime = 0;
   let musicTimer = null;
 
+  // ----------------------------------------------------------------
+  //  写谱曲目：点钢琴切换 BGM
+  //
+  //  一个曲目 = { id, name:{en,zh}, bpm, beats, style, brushes, bars }
+  //  一小节 = { bass:'A2', chord:['A3','C4','E4'], style, arp, mel:[['E5',0,2], ...] }
+  //    · bass     低音，每小节第一拍
+  //    · chord    和弦音（pad/arp/waltz 都从这取）
+  //    · mel      旋律：[音名, 起始拍(0 起), 时值拍, 音量(可选)]
+  //    · style    'arp' | 'block' | 'waltz'（小节可覆盖曲目默认）
+  //  新增 BGM：复制一个对象、改 id/name/bars 即可，调度器全自动。
+  // ----------------------------------------------------------------
+  const NOTE_BASE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  function noteMidi(name) {
+    const m = /^([A-Ga-g])([#b]?)(-?\d+)$/.exec(String(name).trim());
+    if (!m) return NaN;
+    const acc = m[2] === '#' ? 1 : (m[2] === 'b' ? -1 : 0);
+    return 12 * (parseInt(m[3], 10) + 1) + NOTE_BASE[m[1].toUpperCase()] + acc;
+  }
+
+  // 曲目数据在 js/music/*.js 里，每个文件一首，加载顺序见 index.html。
+  const SHEET_TRACKS = (SNK.MUSIC_TRACKS || []).slice();
+
+  const TRACK_IDS = ['jazz'].concat(SHEET_TRACKS.map(t => t.id));
+  function trackDef(id) {
+    if (!id || id === 'jazz') return null;
+    for (let i = 0; i < SHEET_TRACKS.length; i++) {
+      if (SHEET_TRACKS[i].id === id) return SHEET_TRACKS[i];
+    }
+    return null;
+  }
+  let trackId = 'jazz';
+  try {
+    const v = window.localStorage.getItem('snk.bgm.track');
+    if (v && TRACK_IDS.indexOf(v) >= 0) trackId = v;
+  } catch (e) { /* ignore */ }
+  let sheetBar = 0;
+  let sheetNextTime = 0;
+  let evIdx = 0;
+  let evAnchor = 0;
+
+  function trackList() {
+    const out = [{ id: 'jazz', name: { en: 'Late Session', zh: '深夜爵士' } }];
+    for (let i = 0; i < SHEET_TRACKS.length; i++) out.push(SHEET_TRACKS[i]);
+    return out;
+  }
+  function trackInfo() {
+    const list = trackList();
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === trackId) return list[i];
+    }
+    return list[0];
+  }
+  function setTrack(id) {
+    trackId = TRACK_IDS.indexOf(id) >= 0 ? id : 'jazz';
+    sheetBar = 0; sheetNextTime = 0;
+    evIdx = 0; evAnchor = 0;
+    musicStep = 0; nextStepTime = 0;
+    try { window.localStorage.setItem('snk.bgm.track', trackId); } catch (e) { /* ignore */ }
+    if (ctx) startMusic();
+    notify();
+    return trackInfo();
+  }
+  function nextTrack() {
+    const idx = TRACK_IDS.indexOf(trackId);
+    return setTrack(TRACK_IDS[(idx + 1) % TRACK_IDS.length]);
+  }
+
   function mtof(m) { return 440 * Math.pow(2, (m - 69) / 12); }
 
   function pianoNote(midi, when, dur, gain) {
@@ -501,8 +568,111 @@
     if (sub === 2 || sub === 6) brush(when);
   }
 
+  // 写谱曲目：按小节预排，提前 0.35s 排下一个小节。曲目/速度切换时
+  // sheetNextTime 归零，下一次 tick 从新曲第 0 小节接上（旧音符自然衰减）。
+  function scheduleSheetBar(track, bar, when) {
+    const beat = 60 / track.bpm;
+    if (bar.bass) {
+      const m = noteMidi(bar.bass);
+      if (isFinite(m)) bassNote(m, when, beat * (bar.bassDur || 2), 0.072);
+    }
+    const chord = (bar.chord || []).map(noteMidi).filter(isFinite);
+    const style = bar.style || track.style || 'arp';
+    if (style === 'stride' && bar.bass) {
+      const m = noteMidi(bar.bass);
+      if (isFinite(m)) bassNote(m, when + beat * 2, beat * 1.6, 0.060);
+    }
+    if (chord.length) {
+      if (style === 'stride') {
+        for (const bt of [1, 3]) {
+          for (let i = 0; i < chord.length; i++) {
+            pianoNote(chord[i] + 12, when + bt * beat + i * 0.004, beat * 0.72, 0.015);
+          }
+        }
+      } else if (style === 'waltz') {
+        for (let bt = 1; bt < (track.beats || 3); bt++) {
+          for (let i = 0; i < chord.length; i++) {
+            pianoNote(chord[i] + 12, when + bt * beat + i * 0.004, beat * 0.62, 0.017);
+          }
+        }
+      } else if (style === 'block') {
+        for (let i = 0; i < chord.length; i++) {
+          pianoNote(chord[i] + 12, when + i * 0.006, beat * ((track.beats || 4) - 0.3), 0.022);
+        }
+      } else {
+        const seq = bar.arp || [0, 1, 2, 1, 3, 2, 1, 2];
+        const step = beat / 2;
+        for (let s = 0; s < seq.length; s++) {
+          const m = chord[seq[s] % chord.length];
+          pianoNote(m + 12 + (s >= 4 ? 12 : 0), when + s * step, step * 0.95, 0.016);
+        }
+      }
+    }
+    const mel = bar.mel || [];
+    for (let i = 0; i < mel.length; i++) {
+      const e = mel[i], m = noteMidi(e[0]);
+      if (!isFinite(m)) continue;
+      pianoNote(m, when + (e[1] || 0) * beat, Math.max(0.12, (e[2] || 1) * beat), e[3] || 0.030);
+    }
+    if (track.brushes) {
+      brush(when + beat);
+      if ((track.beats || 4) >= 4) brush(when + beat * 3);
+    }
+  }
+
+  // 完整曲目：MIDI 转成的绝对时间轴事件 [midi, 起始ms, 时长ms, 力度]。
+  // 以"整曲"为单位循环，播放到末尾后停两秒再从头来。
+  function eventsTick(track) {
+    const E = track.events, N = E.length;
+    if (!N) return;
+    if (!evAnchor) { evAnchor = ctx.currentTime + 0.15; evIdx = 0; }
+    if (track._lastMs == null) {
+      let last = 0;
+      for (let i = 1; i < N; i += 4) last = Math.max(last, E[i] + E[i + 2]);
+      track._lastMs = last;
+    }
+    const horizon = ctx.currentTime + 0.55;
+    let guard = 0;
+    while (guard++ < 1400) {
+      if (evIdx * 4 >= N) {
+        evAnchor += track._lastMs / 1000 + 2.0;
+        evIdx = 0;
+        if (evAnchor > horizon) break;
+        continue;
+      }
+      const o = evIdx * 4;
+      const when = evAnchor + E[o + 1] / 1000;
+      if (when > horizon) break;
+      if (when >= ctx.currentTime - 0.30) {
+        const dur = Math.max(0.08, Math.min(4.5, E[o + 2] / 1000));
+        const gain = 0.006 + (E[o + 3] / 127) * 0.020;
+        pianoNote(E[o], Math.max(ctx.currentTime + 0.015, when), dur, gain);
+      }
+      evIdx++;
+    }
+  }
+
+  function sheetTick() {
+    const track = trackDef(trackId);
+    if (!track) return;
+    if (track.unit === 'ms') { eventsTick(track); return; }
+    const beat = 60 / track.bpm;
+    const barDur = beat * (track.beats || 4);
+    if (!sheetNextTime || sheetNextTime < ctx.currentTime - 0.5) {
+      sheetNextTime = ctx.currentTime + 0.12;
+      sheetBar = 0;
+    }
+    let guard = 0;
+    while (sheetNextTime < ctx.currentTime + 0.35 && guard++ < 4) {
+      scheduleSheetBar(track, track.bars[sheetBar % track.bars.length], sheetNextTime);
+      sheetNextTime += barDur;
+      sheetBar = (sheetBar + 1) % track.bars.length;
+    }
+  }
+
   function musicTick() {
     if (!ctx || !S.on || !S.music || ducked || ctx.state === 'suspended') return;
+    if (trackId !== 'jazz') { sheetTick(); return; }
     const ahead = ctx.currentTime + 0.28;
     if (!nextStepTime || nextStepTime < ctx.currentTime - 0.4) {
       nextStepTime = ctx.currentTime + 0.08;
@@ -804,21 +974,26 @@
     const eff = (SNK.render3d && SNK.render3d.effectiveAmbience)
       ? SNK.render3d.effectiveAmbience() : 'match';
     try {
+      const we = function (kind) {
+        if (SNK.render3d && SNK.render3d.windowEvent) SNK.render3d.windowEvent(kind, 0);
+      };
       if (eff === 'day') {
-        if (r < 0.34) synthBird(t, dest);
-        else if (r < 0.62) synthMurmur(t, dest);
-        else if (r < 0.82) synthTraffic(t);
-        else synthHornShort(t, dest);
+        if (r < 0.34) { we('bird'); synthBird(t, dest); }
+        else if (r < 0.62) { we('person'); synthMurmur(t, dest); }
+        else if (r < 0.82) { we('car'); synthTraffic(t); }
+        else { we('car'); synthHornShort(t, dest); }
       } else if (eff === 'night') {
-        if (r < 0.36) synthInsects(t, dest);
-        else if (r < 0.56) synthBird(t, dest);
-        else synthMurmur(t, dest);
-      } else if (r < 0.12) synthHorn(t, dest);           // 远处长喇叭
-      else if (r < 0.38) synthTraffic(t);         // 堵车：噼噼叭叭
-      else if (r < 0.48) synthHornShort(t, dest); // 近距离双音
-      else if (r < 0.56) synthAirHorn(t, dest);   // 卡车气喇叭
-      else if (r < 0.68) synthSiren(t, dest);     // 警笛
-      else synthMurmur(t, dest);                  // 低声交谈
+        if (r < 0.34) synthInsects(t, dest);
+        else if (r < 0.52) { we('bird'); synthBird(t, dest); }
+        else if (r < 0.68) { we('person'); synthMurmur(t, dest); }
+        else if (r < 0.84) { we('car'); synthTraffic(t); }        // 夜里远处车流
+        else { we('siren'); synthSiren(t, dest); }                 // 远处警笛
+      } else if (r < 0.12) { we('car'); synthHorn(t, dest); }           // 远处长喇叭
+      else if (r < 0.38) { we('car'); synthTraffic(t); }         // 堵车：噼噼叭叭
+      else if (r < 0.48) { we('car'); synthHornShort(t, dest); } // 近距离双音
+      else if (r < 0.56) { we('car'); synthAirHorn(t, dest); }   // 卡车气喇叭
+      else if (r < 0.68) { we('siren'); synthSiren(t, dest); }   // 警笛 = 红蓝灯
+      else { we('person'); synthMurmur(t, dest); }                // 低声交谈
       if (dest && dest !== ambBus) {
         setTimeout(function () {
           try { dest.disconnect(); } catch (e) { /* ignore */ }
@@ -1037,8 +1212,15 @@
       }
     },
     onchange: function (fn) { if (typeof fn === 'function') listeners.push(fn); },
+    // ---- BGM 曲目：点 3D 钢琴循环切换 ----
+    tracks: trackList,
+    track: function () { return trackId; },
+    trackInfo: trackInfo,
+    setTrack: setTrack,
+    nextTrack: nextTrack,
     credits: function () {
-      return [{ title: 'Procedural lounge trio', artist: 'Generated in code' }];
+      const t = trackInfo();
+      return [{ title: t.name.en, artist: 'Generated in code' }];
     },
 
     celebrate: celebrate,

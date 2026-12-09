@@ -37,25 +37,33 @@ file:///.../SnookerAI147/index.html
 
 - 不要移动 `vendor/three.min.js`，`index.html` 按相对路径加载。
 - `css/fonts.css` 是 base64 字体，体积较大，但保证 `file://` 可用。
-- 不要引入外部字体/图片/音频 URL，离线会失效。
+- 不要引入外部字体/图片/音频/模型 URL，离线会失效。
+- BGM 曲目是 `js/music/*.js` 纯文本（写谱或 MIDI 事件），不是音频文件；
+  **必须排在 `js/bgm.js` 之前**。
 - 新增脚本必须同时改 `index.html` 和 `js/ai-pool.js`（如果 AI 需要）。
-- `docs/` 只放文档，不参与运行。
+- `docs/` 只放文档，不参与运行；`docs/screenshots/` 是 README 用图，
+  GIF 控制在 4MB 以内。
+- `js/render3d.js` 的随机家具会在 `resetGame()` 里重建；不要把它改成
+  只在页面加载时建一次，否则“每局随机”失效。
 
 ## 3. 修改前备份
 
-项目是 Git 仓库，但发布前仍建议做一次时间戳备份：
+发布前做一次时间戳备份。按项目组织规范，备份放**项目内**的子目录，
+不要放 `Desktop\AI` 下另建兄弟文件夹：
 
 ```powershell
-$src = "C:\Users\zxw\Desktop\AI\SnookerAI147-20261017\SnookerAI147"
-$dst = "C:\Users\zxw\Desktop\AI\SnookerAI147-20261017\_backup-YYYYMMDD-说明"
-Copy-Item -Recurse $src $dst
+$src = "C:\Users\Administrator\Desktop\AI\Mini-Snooker-AI147-20261008"
+$dst = Join-Path $src ("backup\" + (Get-Date -Format "yyyyMMdd-HHmm") + "-说明")
+New-Item -ItemType Directory -Force $dst | Out-Null
+Copy-Item -Recurse (Join-Path $src "js"),(Join-Path $src "css"),(Join-Path $src "index.html") $dst
 ```
 
-备份放在项目父目录，不要放进仓库；否则容易被误提交。
+完整备份可连 `docs/`、`vendor/` 一起复制，但不要把 `tmp/`、浏览器缓存、
+`dist/*.zip` 反复往仓库里塞。
 
 ## 4. Git 规范
 
-- 提交信息用 `feat: / fix: / docs: / chore:`。
+- 提交信息用 `feat: / fix: / docs: / chore:`，同一仓库中英一致。
 - 默认不自动 `push`，除非明确要求。
 - 推送前先看：
 
@@ -65,8 +73,10 @@ git log --oneline -5
 git diff --check
 ```
 
-- 不要把 `_backup-*`、临时测试脚本、浏览器缓存提交进去。
+- 不要把 `backup/`、`tmp/`、浏览器缓存提交进去。
 - 仓库地址：<https://github.com/EngineeringMechanicsB/SnookerAI147>
+- **当前工作目录可能没有 `.git`**（2026-12 检查时已丢失）。发布前先确认：
+  没有仓库就不要强行 `git init` 覆盖历史；按用户指示重新接远端或先做 zip 包。
 
 ## 5. 发布前检查清单
 
@@ -88,9 +98,15 @@ git diff --check
 - [ ] 手机布局：左栏收起/展开、比分圆点、D-pad、Fine、全屏 3D 房间。
 - [ ] 第一人称：45cm/1.10m，架杆 75cm，击球后 1.80m 环视。
 - [ ] 辅助线默认 Fade + Fan，球会遮住线和扇形。
+- [ ] 辅助线在 3D/第一人称下贴台面，不在球上。
 - [ ] HUD 显示/隐藏正常，菜单不被画布遮挡。
 - [ ] 声音可开关，击球轻/重有区别。
 - [ ] AI 回合不卡死，Worker 控制台无错误。
+- [ ] BGM 15 首全在菜单；点钢琴开菜单，切曲生效并记住。
+- [ ] 挂历/挂钟点击显示本机日期时间；排行榜点击打开榜单。
+- [ ] 连续 reset 3 次：随机家具不穿模、不累积、无控制台报错。
+- [ ] 傍晚/夜里偶尔有车灯扫过；警笛红蓝交替；不是每个喇叭都触发。
+- [ ] 相机拉远/贴墙/第一人称贴墙不会穿出房间。
 
 ### 视觉
 
@@ -102,6 +118,11 @@ git diff --check
 - [ ] 3D 默认俯视，不自动切透视；右键拖动能进轨道；闲置 60~90 秒才缓慢旋转。
 - [ ] 画质 Auto/Low/Medium/High 可切换，球桌/球精度不变。
 - [ ] 点击酒杯/吊灯/花瓶有晃动；点击时钟旁黑板打开排行榜。
+- [ ] 窗、光柱、窗帘在默认轨道机可见；光柱入口与窗格同宽。
+- [ ] 窗帘是收腰漏斗形，不是平板。
+- [ ] 钢琴比例正确，点它弹选曲菜单。
+- [ ] 酒杯/酒瓶液面不穿模；倒下的瓶/椅没有浮空。
+- [ ] HDR 下灯泡/窗有亮部，球和钢琴漆面有反射；没有过曝成白块。
 - [ ] 人类赢局能输入名字；分数降序、同分用时升序。
 - [ ] 100+/147 彩纸和欢呼出现时间短，不遮挡操作。
 
@@ -116,9 +137,13 @@ git diff --check
 - 物理是离散帧 + CCD，极端高速/极薄球仍可能有模型误差。
 - AI 受预算、候选网、切角上限限制，不保证几何上有一丝可能就必进。
 - 8 球/9 球 AI 没有斯诺克式深度走位搜索。
-- 程序化音频不可能完全复刻真实录音。
-- 3D 场景是多灯阴影，低端 GPU 可能掉帧。
+- 程序化音频不可能完全复刻真实录音；完整钢琴曲是合成器音色，不是采样。
+- 3D 场景是多灯阴影 + 随机家具，约 430–480 draw calls；低端 GPU 可能掉帧。
+- HDR 只有 ACES tone mapping + 环境反射，没有 bloom 后处理（vendor 无 addon）。
+- 完整 MIDI 曲目不区分左右手/踏板；密集曲目在手机上可能更吃力。
+- 随机家具是规则化采样，不是物理引擎；极端种子下仍可能有轻微视觉重叠。
 - 教学进度只存本地浏览器，清数据会丢。
+- 当前工作目录可能没有 `.git`，推送前必须确认仓库状态。
 
 ## 7. 维护建议
 
@@ -131,17 +156,18 @@ git diff --check
 
 ## 8. 发布记录格式
 
-项目 README 的更新日志使用：
+`CHANGELOG.md` / `CHANGELOG.zh-CN.md` 使用：
 
 ```markdown
-### YYYY-MM-DD
+## YYYY-MM-DD
 
 - 功能/修复说明。
 - 关键参数/行为变化。
 - 验证结果（自检、对局、截图）。
 ```
 
-文档章节按主题拆，不按日期堆。日期只放在 README 的更新日志里。
+README 只保留概览与图片，不堆更新日志。文档章节按主题拆，不按日期堆。
+每次用户可见的行为变化，中英两份 changelog 同步。
 
 ## 9. 归档
 

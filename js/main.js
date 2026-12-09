@@ -103,6 +103,11 @@
     boardEmpty: $('boardEmpty'), boardBody: $('boardBody'), boardNameHead: $('boardNameHead'),
     boardScoreHead: $('boardScoreHead'), boardTimeHead: $('boardTimeHead'),
     boardBestHead: $('boardBestHead'), boardClose: $('boardClose'),
+    // 钢琴选曲
+    songOverlay: $('songOverlay'), songTitle: $('songTitle'), songSub: $('songSub'),
+    songList: $('songList'), songClose: $('songClose'),
+    calendarOverlay: $('calendarOverlay'), calTitle: $('calTitle'), calClock: $('calClock'),
+    calSub: $('calSub'), calGrid: $('calGrid'), calClose: $('calClose'),
     // 规划
     plannerBtn: $('plannerBtn'), plannerHud: $('plannerHud'),
     planStep: $('planStep'), planTitle: $('planTitle'), planHint: $('planHint'),
@@ -1566,6 +1571,8 @@
 
     initBalls();
     resetChalks();
+    // 每局重新布置休闲区：桌子/椅子/酒杯/酒瓶/烟灰缸等在允许范围内随机
+    if (R3D && R3D.redealDecor) R3D.redealDecor();
     if (G.gameMode === 'classic') C.separateBalls(G.balls);
     G.ballsVersion++;
     resetAimToDefault();
@@ -1580,7 +1587,7 @@
       showMsg('Respotted black', 'Pot the black to win the frame', 3200);
     } else {
       showMsg('New frame', mobileUI()
-        ? 'Drag on the table to aim · set power on the bar · tap <em>Shoot</em>'
+        ? 'Drag on the table or use the D-pad to aim · ↑/↓ sets power · tap <em>Shoot</em>'
         : 'Aim with the mouse · set power on the bar · <em>Shoot</em> with Space', 3400);
     }
 
@@ -1625,7 +1632,9 @@
     if (!G.cueBall || !G.cueBall.isOnTable()) return;
     if (G.power < C.MIN_POWER) {
       G.state = 'aim';
-      showMsg('Set some power first', 'Drag the power bar, or press <em>W</em>/<em>S</em> or <em>&uarr;</em>/<em>&darr;</em>', 1800);
+      showMsg('Set some power first', mobileUI()
+        ? 'Use the D-pad ↑ / ↓ to set power, then tap <em>Shoot</em>'
+        : 'Drag the power bar, or press <em>W</em>/<em>S</em> or <em>&uarr;</em>/<em>&darr;</em>', 1800);
       return;
     }
 
@@ -2537,6 +2546,130 @@
   if (dom.boardClose) dom.boardClose.addEventListener('click', closeBoard);
   if (dom.boardOverlay) dom.boardOverlay.addEventListener('click', (e) => {
     if (e.target === dom.boardOverlay) closeBoard();
+  });
+
+  // ================================================================
+  //  钢琴选曲：点 3D 钢琴打开，列表来自 SNK.bgm.tracks()
+  // ================================================================
+  function songLabel(tr) {
+    return (tr.name && (tr.name[SNK.i18n.lang] || tr.name.en)) || tr.id;
+  }
+
+  function openSongMenu() {
+    if (!dom.songOverlay || !SNK.bgm || !SNK.bgm.tracks) return;
+    const list = SNK.bgm.tracks();
+    const cur = SNK.bgm.track ? SNK.bgm.track() : '';
+    if (dom.songTitle) dom.songTitle.textContent = t('music.title');
+    if (dom.songSub) dom.songSub.textContent = t('music.subtitle');
+    if (dom.songClose) dom.songClose.textContent = t('music.close');
+    if (!dom.songList) return;
+    dom.songList.innerHTML = '';
+    for (let i = 0; i < list.length; i++) {
+      const tr = list[i];
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'song-item' + (tr.id === cur ? ' active' : '');
+      const name = document.createElement('span');
+      name.className = 'song-name';
+      name.textContent = songLabel(tr);
+      b.appendChild(name);
+      const other = tr.name && (SNK.i18n.lang === 'zh' ? tr.name.en : tr.name.zh);
+      const meta = document.createElement('span');
+      meta.className = 'song-meta';
+      meta.textContent = other || '';
+      b.appendChild(meta);
+      const credit = document.createElement('span');
+      credit.className = 'song-credit';
+      credit.textContent = tr.credit || (tr.id === 'jazz' ? t('music.live') : '');
+      b.appendChild(credit);
+      b.addEventListener('click', () => {
+        SNK.bgm.setTrack(tr.id);
+        SNK.bgm.resume();
+        closeSongMenu();
+        showMsg('♪ ' + songLabel(tr), '', 2400);
+      });
+      dom.songList.appendChild(b);
+    }
+    dom.songOverlay.hidden = false;
+    requestAnimationFrame(() => dom.songOverlay.classList.add('show'));
+  }
+
+  function closeSongMenu() {
+    if (!dom.songOverlay || dom.songOverlay.hidden) return;
+    dom.songOverlay.classList.remove('show');
+    setTimeout(() => { dom.songOverlay.hidden = true; }, 220);
+  }
+
+  if (dom.songClose) dom.songClose.addEventListener('click', closeSongMenu);
+  if (dom.songOverlay) dom.songOverlay.addEventListener('click', (e) => {
+    if (e.target === dom.songOverlay) closeSongMenu();
+  });
+
+  // ================================================================
+  //  挂历 / 挂钟：显示本机日期时间，打开期间每秒刷新
+  // ================================================================
+  let calTimer = null;
+
+  function renderCalendar() {
+    if (!dom.calGrid) return;
+    const now = new Date();
+    const zh = SNK.i18n.lang === 'zh';
+    const loc = zh ? 'zh-CN' : 'en-US';
+    if (dom.calTitle) dom.calTitle.textContent = t('cal.title');
+    if (dom.calClose) dom.calClose.textContent = t('cal.close');
+    if (dom.calClock) {
+      dom.calClock.textContent = now.toLocaleTimeString(loc, {
+        hour: '2-digit', minute: '2-digit', second: '2-digit',
+      });
+    }
+    if (dom.calSub) {
+      dom.calSub.textContent = now.toLocaleDateString(loc, {
+        weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
+      }) + ' · ' + t('cal.today') + ' ' + now.getDate();
+    }
+    const wd = zh ? ['日', '一', '二', '三', '四', '五', '六']
+                  : ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+    const y = now.getFullYear(), m = now.getMonth();
+    const first = new Date(y, m, 1).getDay();
+    const days = new Date(y, m + 1, 0).getDate();
+    dom.calGrid.innerHTML = '';
+    for (let i = 0; i < 7; i++) {
+      const h = document.createElement('div');
+      h.className = 'cal-wd'; h.textContent = wd[i];
+      dom.calGrid.appendChild(h);
+    }
+    for (let i = 0; i < first; i++) {
+      const e = document.createElement('div');
+      e.className = 'cal-day empty';
+      dom.calGrid.appendChild(e);
+    }
+    for (let d = 1; d <= days; d++) {
+      const c = document.createElement('div');
+      c.className = 'cal-day' + (d === now.getDate() ? ' today' : '');
+      c.textContent = String(d);
+      dom.calGrid.appendChild(c);
+    }
+  }
+
+  function openCalendar() {
+    if (!dom.calendarOverlay) return;
+    renderCalendar();
+    dom.calendarOverlay.hidden = false;
+    requestAnimationFrame(() => dom.calendarOverlay.classList.add('show'));
+    if (calTimer) clearInterval(calTimer);
+    calTimer = setInterval(renderCalendar, 1000);
+  }
+
+  function closeCalendar() {
+    if (!dom.calendarOverlay || dom.calendarOverlay.hidden) return;
+    if (calTimer) { clearInterval(calTimer); calTimer = null; }
+    dom.calendarOverlay.classList.remove('show');
+    setTimeout(() => { dom.calendarOverlay.hidden = true; }, 220);
+  }
+
+  if (dom.calClose) dom.calClose.addEventListener('click', closeCalendar);
+  if (dom.calendarOverlay) dom.calendarOverlay.addEventListener('click', (e) => {
+    if (e.target === dom.calendarOverlay) closeCalendar();
   });
 
   // ================================================================
@@ -3626,11 +3759,7 @@
     // V：第一人称击球视角 ↔ 1.8m 观察视角
     if ((e.key === 'v' || e.key === 'V') && G.fpView && !e.repeat) {
       e.preventDefault();
-      G.fpObserve = !G.fpObserve;
-      if (G.fpObserve) setAimLock(false, true);
-      showMsg('View', G.fpObserve
-        ? 'Observation view · A/D orbit · W/S height · V back to shot'
-        : 'Shot view · A/D aim · W/S power', 3000);
+      toggleFpObserve();
       return;
     }
 
@@ -4293,6 +4422,17 @@
     dom.fpBtn.textContent = fpBtnText();
   }
 
+  function toggleFpObserve() {
+    if (!G.fpView) return false;
+    G.fpObserve = !G.fpObserve;
+    if (G.fpObserve) setAimLock(false, true);
+    showMsg('View', G.fpObserve
+      ? 'Observation view · A/D or D-pad orbit · W/S height · V back to shot'
+      : 'Shot view · A/D aim · W/S power', 3000);
+    if (SNK.mobile && SNK.mobile.refreshText) SNK.mobile.refreshText();
+    return true;
+  }
+
   function refreshViewClass() {
     // 全屏房间只在 3D Orbit / 第一人称里出现；顶视（3D/2D）仍然只渲染球台。
     const wide = !!use3d &&
@@ -4317,8 +4457,10 @@
       document.body.classList.add('fp-view');
       if (dom.fpBtn) dom.fpBtn.textContent = fpBtnText();
       showMsg('First person', G.state === 'placing'
-        ? 'Move mouse or WASD to place the cue ball · click/Space to confirm'
-        : 'A/D aim · W/S power · Shift spin · Ctrl slow · V observation view · Space/Shoot to play', 4200);
+        ? 'Move the cue ball with the D-pad or by dragging · tap Confirm when done'
+        : (mobileUI()
+          ? 'Drag or D-pad to aim · ↑/↓ power · Observe view in the menu · tap Shoot'
+          : 'A/D aim · W/S power · Shift spin · Ctrl slow · V observation view · Space/Shoot to play'), 4200);
     } else {
       G.fpView = false;
       if (R3D && R3D.setFirstPerson) R3D.setFirstPerson(false);
@@ -4354,7 +4496,9 @@
       // 轨道视角里没有"点台面锁定"这个动作（左键要留给镜头拖拽），
       // 所以进来先解锁，悬停即瞄准；出去后维持正常锁定逻辑。
       setAimLock(false, true);
-      showMsg('Orbit view', 'Move mouse to aim · drag to look around · wheel zoom · Space/Shoot to play · C reset · Esc top view', 4200);
+      showMsg('Orbit view', mobileUI()
+        ? 'Drag to orbit · D-pad ←/→ orbit · ↑/↓ height · Shoot to play'
+        : 'Move mouse to aim · drag to look around · wheel zoom · Space/Shoot to play · C reset · Esc top view', 4200);
     }
   }
 
@@ -4495,6 +4639,8 @@
         const poked = R3D.pokeObject(e.clientX, e.clientY);
         if (poked) {
           if (poked === 'board') openBoard(null);
+          else if (poked === 'piano') openSongMenu();
+          else if (poked === 'calendar' || poked === 'clock') openCalendar();
           e.preventDefault();
           return;
         }
@@ -4793,6 +4939,12 @@
     isFirstPerson: function () { return !!G.fpView; },
     is3d: function () { return use3d; },
     refreshViewClass: refreshViewClass,
+    toggleFpObserve: toggleFpObserve,
+    openSongMenu: openSongMenu,
+    closeSongMenu: closeSongMenu,
+    openCalendar: openCalendar,
+    closeCalendar: closeCalendar,
+    isFpObserve: function () { return !!G.fpObserve; },
     updatePowerDisplay: updatePowerDisplay,
     moveCueBallStep: moveCueBallStep,
     moveCueBallRelative: moveCueBallRelative,

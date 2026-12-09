@@ -235,7 +235,41 @@ SNK.game.showSummary(0, false);
 7. Worker：控制台无 `SNK.aiStyle is undefined`。
 8. 听声音：击球轻/重有明显区别，碰撞不连续爆音。
 
-## 10. 测试的边界
+## 10. 新增功能对应的冒烟测试（2026-12）
+
+这些脚本在 `tmp/`，用同一个 Playwright 核心库：
+
+| 脚本 | 验证 |
+|---|---|
+| `test-mobile-modes.js` | 手机顶视/Orbit/FP/观察/退出 |
+| `test-desktop-regress.js` | 桌面 HUD/画布尺寸 |
+| `test-console.js` | 新功能一轮操作后无 pageerror/console.error |
+| `test-all-load.js` | 15 首 BGM 全加载 + 菜单项数 |
+| `test-events-play.js` / `test-events-count.js` | 完整 MIDI 曲目真的在排音符 |
+| `test-song-menu.js` / `test-piano-mobile-menu.js` | 钢琴点击 → 选曲 → 切曲 |
+| `test-calendar.js` | 挂历弹层/今天/天数 |
+| `test-decor-reset.js` | 连续 reset 重建随机家具，无泄漏/报错 |
+| `test-camclamp.js` | 相机拉远/俯仰仍在房间内 |
+| `test-headlight.js` / `test-siren.js` | 车灯/警灯扫过 |
+| `test-board-click.js` | 排行榜射线拾取 |
+
+语法检查：
+
+```bash
+for f in js/*.js; do node --check "$f" || echo "FAIL $f"; done
+```
+
+## 11. 截图与 GIF
+
+- 验收截图：`C:\Users\Administrator\Desktop\Snooker截图\`
+- README 图：`docs/screenshots/`，由 `tmp/shots-readme-final.js` 生成。
+- 用 `deviceScaleFactor 2/3` + 裁 `#canvasFit`，不要整页带黑边。
+- 当前比例：hero/FP/atmosphere 1.93:1，mobile landscape 2.16:1，
+  2D 1.92:1；README 只放 5 图 + 1 GIF。
+- GIF：`tmp/make-orbit-gif-final.js` → ffmpeg 820px/80 色，目标 <4MB。
+- 详细命令见 [docs/ai/06-testing-release.md](ai/06-testing-release.md)。
+
+## 12. 测试的边界
 
 - 自检只覆盖随机经典局面，不覆盖所有 8 球/9 球规则组合。
 - 无头对局用虚拟时钟，和浏览器真实预算下的结果可能不同。

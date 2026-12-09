@@ -75,13 +75,25 @@ master gain
 
 ## 6. 背景音乐
 
-BGM 是程序化爵士/氛围段，不是外部文件：
+BGM 仍然没有任何音频文件，但已经不是一个固定循环：
 
-- 和弦进行、贝斯、鼓点、旋律都由振荡器和噪声生成；
-- 随机顺序、交叉淡化；
-- 音量低于音效，不抢击球声。
+- **程序爵士**：8 小节、swing 八分、walking bass、钢琴 comping、刷鼓，
+  实时生成，无限循环。
+- **写谱曲目**：`js/music/*.js` 里的 `bars`（bass / chord / mel / style），
+  由引擎自动配伴奏。适合原创或短曲。
+- **完整曲目**：公有领域 MIDI 转成 `unit:'ms'` 的 `events`（每音
+  `[midi, startMs, durMs, velocity]`），整首播放、循环。
+- 15 首：9 首完整公有领域 + 5 首原创 + 程序爵士。点 3D 钢琴打开
+  `#songOverlay` 选曲；`SNK.bgm.setTrack(id)` 切换并持久化。
 
-早期版本用过真实录音，后来为了“无音频文件”全部删掉重写。
+引擎细节（三种格式、调度、加曲、坑）见
+[docs/ai/03-audio-music.md](ai/03-audio-music.md)。这里只记设计取舍：
+
+- 音乐走独立 `musicBus`，音量低于 SFX；切曲时旧音符自然衰减，不硬切。
+- 完整曲目保留 MIDI 的绝对时间（含速度变化），所以比“按拍子循环”的
+  写谱曲目更接近原曲。
+- 没有用采样包/音频文件，和离线单页目标一致；代价是钢琴音色是合成器，
+  不是真钢琴录音。
 
 ## 7. 环境声
 
@@ -128,11 +140,15 @@ music bus 拉到 0；`BGM On` 在总开关已开且 AudioContext 已解锁时重
 环境单次事件按 `render3d.effectiveAmbience()` 的当前氛围分派：
 
 - 白天：鸟叫、低声人声、车流/短喇叭；
-- 夜晚：虫鸣、鸟叫、低声人声；
-- Match/Evening：保留原来的远处喇叭、交通、警笛、人声。
+- 夜晚：虫鸣、鸟叫、低声人声、远处车流、警笛；
+- Match/Evening：远处喇叭、交通、双音、气喇叭、警笛、人声。
 
 鸟叫是 2~5 声高频短啁啾，频率快速上滑/下滑；虫鸣是 4.6~6kHz 带通噪声的
 短脉冲。两者都是 `osc()` / `noiseSource()` 现场合成，没有采样文件。
+
+**环境声和 3D 是同一个事件**：`playAmbientOneShot()` 每次抽到车/人/鸟/警笛，
+同时调用 `SNK.render3d.windowEvent(kind, pan)`，窗外剪影和（傍晚/夜里）
+车灯/警灯因此和声音同步。不要只改音频或只改渲染，否则会脱节。
 
 ## 13. 胜利欢呼
 
@@ -150,3 +166,28 @@ music bus 拉到 0；`BGM On` 在总开关已开且 AudioContext 已解锁时重
 - 不同声卡/耳机的低频差异较大，低频层不能给太多。
 - 环境声是“氛围”，不是空间音频；没有做 HRTF。
 - 鸟叫/虫鸣是程序化近似，不是真实录音。
+- 完整曲目不区分左右手/踏板，密集曲目在低端手机上可能掉帧/音色变糊。
+- 曲目文件必须排在 `bgm.js` 之前加载；这是文件顺序约束，不是打包问题。
+
+## 15. 曲目一览
+
+| 文件 | 曲目 | 类型 |
+|---|---|---|
+| — | Late Session（程序爵士） | jazz |
+| `nocturne.js` | 夜曲 | 原创写谱 |
+| `waltz.js` | 打烊圆舞曲 | 原创写谱 |
+| `rain.js` | 玻璃上的雨 | 原创写谱 |
+| `after-hours.js` | After Hours Blues | 原创写谱 |
+| `blue-hour.js` | Blue Hour | 原创写谱 |
+| `blue-danube.js` | 蓝色多瑙河 | 完整 MIDI |
+| `fur-elise.js` | 致爱丽丝 | 完整 MIDI |
+| `ode.js` | 欢乐颂 | 完整 MIDI |
+| `canon.js` | D 大调卡农 | 完整 MIDI |
+| `gymnopedie.js` | 裸体圆舞曲 No.1 | 完整 MIDI |
+| `chopin-nocturne.js` | 肖邦夜曲 Op.9 No.2 | 完整 MIDI |
+| `clair-de-lune.js` | 月光（德彪西） | 完整 MIDI |
+| `moonlight.js` | 月光奏鸣曲（第一乐章） | 完整 MIDI |
+| `entertainer.js` | 演艺人 | 完整 MIDI |
+
+公有领域曲目的 MIDI 来源：Mutopia Project、Pianovera（CC0）。
+转写脚本在 `tmp/midi2js.py` / `tmp/gen_tracks.py`。

@@ -37,8 +37,9 @@ js/
   ai.js                 AI 候选枚举、搜索、防守、开球、决策
   ai-pool.js            AI 搜索的 Web Worker 线程池
   render.js             2D 俯视渲染
-  render3d.js           three.js 场景与 3D 渲染
-  bgm.js                Web Audio 音乐、音效、环境声、胜利欢呼
+  render3d.js           three.js 场景、房间、氛围、3D 交互
+  bgm.js                Web Audio 音乐引擎、音效、环境声、胜利欢呼
+  music/*.js            一首 BGM 一个文件（写谱或 MIDI 事件）
   celebration.js        胜利彩纸 Canvas 效果
   save.js               存档序列化与 localStorage
   i18n.js               中英文界面与球名
@@ -49,7 +50,9 @@ js/
   selftest.js           浏览器自检
 vendor/
   three.min.js          three.js r149
-docs/                   本套开发文档
+docs/                   本套开发文档（01–11）
+docs/ai/                给 AI / 维护者的代码地图与修改指南
+docs/screenshots/       README 图片（当前版本）
 ```
 
 ## 3. 脚本加载顺序
@@ -59,7 +62,8 @@ docs/                   本套开发文档
 ```text
 constants → cueclear → physics → rules → sim → planner
 → ai-style → ai → ai-pool → render → three.js → render3d
-→ bgm → celebration → save → i18n → chatter → tutorial → main → selftest
+→ js/music/*.js（一首一文件）→ bgm → celebration → save → i18n
+→ chatter → tutorial → main → mobile → selftest
 ```
 
 原因：
@@ -71,6 +75,9 @@ constants → cueclear → physics → rules → sim → planner
 - `ai-style.js` 被 `ai.js` 的画像初始化使用，必须在 `ai.js` 之前。
 - `ai-pool.js` 要用 `SNK.ai` 的 `searchSlice`。
 - `render3d.js` 依赖 `vendor/three.min.js`。
+- **`js/music/*.js` 必须在 `bgm.js` 之前**：每个文件只往
+  `SNK.MUSIC_TRACKS` push 一首曲目，`bgm.js` 加载时会把数组复制成
+  `SHEET_TRACKS`；之后再 push 就收不到。
 - `main.js` 最后启动主循环，`selftest.js` 再挂自检入口。
 
 Worker 的加载顺序在 `ai-pool.js` 里单独维护：

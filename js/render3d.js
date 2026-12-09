@@ -50,6 +50,7 @@
 
   let renderer = null, scene = null;
   let roomRoot = null;                  // 房间几何组：俯视正交时整组隐藏
+  let cafeRoot = null;                  // 休闲区：每局随机重建
   // 画质只调“渲染开销”：像素比、阴影贴图、环境粒子。
   // 球和球桌的几何/材质不降级，始终保留高精度。
   let qualityName = 'auto';
@@ -63,6 +64,7 @@
   let lastRenderCamera = null;       // 给 2D 叠加层做投影用
   let canvasW = W, canvasH = H;
   let mobileWide = false;             // 手机 3D：房间铺满全屏，台面保持大小
+  let portraitWide = false;           // 竖屏全屏房间：相机需要额外拉远/上移
   // ---- 第一人称 ----
   let fpOn = false;                  // 用户显式切换的第一人称模式
   let fpWasAim = true;               // 上一帧是否在瞄准位（用于进入/退出环视的过渡）
@@ -905,6 +907,12 @@
   const WALL_H = 1750;
   const CEIL_Y = FLOOR_Y + WALL_H;
   const WALL_HX = 3100;                 // 房间半宽（X 方向）。窗砌在 -X 那面墙上。
+  // 窗洞（含窗框）的共用尺寸：墙面开洞、玻璃、窗帘、光柱都从这里取，
+  // 改窗位置时只改这两行，别在 buildWalls 里再写一份魔数。
+  const WIN_FRAME = 46;                 // 窗框料厚度
+  const WIN_HALF_Z = 796;               // 洞的 Z 半宽
+  const WIN_Y0 = FLOOR_Y + 380;         // 下沿（≈1.0m，站着能平视窗外）
+  const WIN_Y1 = WIN_Y0 + 560;          // 上沿（≈2.5m）
 
   // 透视机"俯视机位"：观战从正交俯视切到透视巡游时，起飞点就摆在这儿 ——
   // pol 压到夹紧下限、距离取 900，算下来垂直视野 2·900·tan22.5° ≈ 745 ≈ H，
@@ -964,6 +972,16 @@
   const AMB_KEYS = ['auto', 'match', 'day', 'evening', 'night'];
   let ambName = 'match';
   let starField = null;
+  // ---------- 窗外世界 / 磨砂马赛克窗 ----------
+  let windowPane = null;
+  let windowCanvas = null, windowCtx = null, windowScene = null, windowSceneCtx = null;
+  let windowBlur = null, windowBlurCtx = null, windowTex = null;
+  let windowLastDraw = 0, windowLastTime = 0;
+  const outsideCars = [], outsidePeople = [], outsideBirds = [];
+  const curtainMats = [];
+  let lightShafts = null;
+  let motes = null, moteData = null;
+  let bokeh = null, bokehData = null;
   let autoApplied = null;
   let lastAutoCheck = 0;
 
@@ -1011,7 +1029,7 @@
       R.glow.color.setHex(a.glow[0]); R.glow.intensity = a.glow[1];
       if (R.room) R.room.intensity = a.room;
       if (R.pane) { R.pane.material.color.setHex(a.pane[0]); R.pane.material.opacity = a.pane[1]; }
-      if (starField) starField.visible = eff === 'night';
+      if (starField) starField.visible = false;
       for (let i = 0; i < lampLights.length; i++) {
         lampLights[i].color.setHex(a.lamp[0]);
         lampLights[i].intensity = a.lamp[1];
@@ -1123,8 +1141,14 @@
       }
     }
 
-    // ---- 台子旁边的家具：小圆桌 + 椅子 + 花瓶 ----
+    // ---- 台子旁边的家具：吧台/植物等固定装修 ----
     buildSideFurniture();
+
+    // ---- 咖啡区：每局随机布置的桌子/椅子/杯瓶/烟灰缸 ----
+    buildCafeSet();
+
+    // ---- 立式钢琴：靠 -X 墙、窗和挂画之间 ----
+    buildPiano();
 
     // ---- 房间外壳：一个反面盒子，同时当四面墙和天花板 ----
     const shell = new THREE.Mesh(
@@ -1142,6 +1166,10 @@
 
     // ---- 窗（氛围的入口，见 buildWindow）----
     buildWindow();
+    buildCurtains();
+    buildLightShafts();
+    buildMotes();
+    buildBokeh();
 
     // ---- 三盏吊灯：沿长轴均布；每盏都投软阴影，球会有多道影子 ----
     for (const k of [-1, 0, 1]) {
@@ -1251,8 +1279,8 @@
     box(24, 30, 5200, wallHX, topY + 12, 0, trimMat);
 
     // ---- -X 长墙：中间是窗洞，四块面片围出来 ----
-    // 窗框几何见 buildWindow：洞的 Z 半宽 ≈796，Y 从 409 到 1281（世界坐标）。
-    const holeZ = 796, holeY0 = 409, holeY1 = 1281;
+    // 洞口尺寸和 buildWindow 共用 WIN_* 常量（含窗框）。
+    const holeZ = WIN_HALF_Z, holeY0 = WIN_Y0 - WIN_FRAME, holeY1 = WIN_Y1 + WIN_FRAME;
     const sideW = 2600 - holeZ;
     for (const sz of [-1, 1]) {
       const zc = sz * (holeZ + sideW / 2);
@@ -1422,6 +1450,8 @@
     makeDoor(-2350, wallHZ - 14, floorY, Math.PI);
     // 飞镖盘：台球厅的常见墙面装饰，也打破一整片灰泥
     makeDartboard(wallHX - 12, floorY + 1120, 1700, -Math.PI / 2);
+    // 挂历：读浏览器日期；点击看日期/时间
+    makeCalendar(wallHX - 12, floorY + 840, 2260, -Math.PI / 2);
   }
 
   function makeDartboard(x, y, z, ry) {
@@ -1543,6 +1573,71 @@
     ggroup.position.set(x, y, z);
     ggroup.rotation.y = ry;
     scene.add(ggroup);
+    registerInteractable(ggroup, 'clock');
+  }
+
+  // 墙上挂历：读取浏览器日期画当月网格，点一下由 main.js 打开日期面板。
+  function makeCalendar(x, y, z, ry) {
+    const cv = document.createElement('canvas');
+    cv.width = 512; cv.height = 640;
+    const g = cv.getContext('2d');
+    function draw() {
+      const now = new Date();
+      const yy = now.getFullYear(), mm = now.getMonth(), dd = now.getDate();
+      g.fillStyle = '#efe5cd'; g.fillRect(0, 0, 512, 640);
+      g.fillStyle = '#6c1f2a'; g.fillRect(0, 0, 512, 104);
+      g.fillStyle = '#f7edd8'; g.textAlign = 'center';
+      g.font = '700 38px Georgia, serif';
+      const MN = ['JANUARY','FEBRUARY','MARCH','APRIL','MAY','JUNE','JULY',
+        'AUGUST','SEPTEMBER','OCTOBER','NOVEMBER','DECEMBER'];
+      g.fillText(MN[mm] + '  ' + yy, 256, 66);
+      g.fillStyle = 'rgba(60,40,20,0.12)'; g.fillRect(0, 104, 512, 2);
+      g.font = '700 22px Arial, sans-serif';
+      g.fillStyle = '#5a3c22';
+      const WD = ['S','M','T','W','T','F','S'];
+      for (let i = 0; i < 7; i++) g.fillText(WD[i], 40 + i * 72, 146);
+      const first = new Date(yy, mm, 1).getDay();
+      const days = new Date(yy, mm + 1, 0).getDate();
+      g.font = '26px Arial, sans-serif';
+      for (let d = 1; d <= days; d++) {
+        const idx = first + d - 1;
+        const col = idx % 7, row = (idx / 7) | 0;
+        const cx = 40 + col * 72, cy = 190 + row * 66;
+        if (d === dd) {
+          g.fillStyle = '#b3273a';
+          g.beginPath(); g.arc(cx, cy - 8, 22, 0, Math.PI * 2); g.fill();
+          g.fillStyle = '#fff8ea';
+        } else {
+          g.fillStyle = (col === 0 || col === 6) ? '#9a5a4a' : '#3a2a1a';
+        }
+        g.fillText(String(d), cx, cy);
+      }
+      g.fillStyle = 'rgba(90,60,30,0.55)';
+      g.font = '18px Arial, sans-serif';
+      g.textAlign = 'left';
+      g.fillText('SNOOKER CLUB', 24, 620);
+      g.textAlign = 'right';
+      g.fillText('EST. 1998', 488, 620);
+    }
+    draw();
+    const tex = new THREE.CanvasTexture(cv);
+    tex.encoding = THREE.sRGBEncoding;
+    const grp = new THREE.Group();
+    const frame = new THREE.Mesh(
+      new THREE.BoxGeometry(292, 402, 18),
+      new THREE.MeshStandardMaterial({ map: woodTexture(2, 1), color: 0x3a2414, roughness: 0.55 })
+    );
+    grp.add(frame);
+    const face = new THREE.Mesh(
+      new THREE.PlaneGeometry(262, 372),
+      new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 })
+    );
+    face.position.z = 10;
+    grp.add(face);
+    grp.position.set(x, y, z);
+    grp.rotation.y = ry;
+    scene.add(grp);
+    registerInteractable(grp, 'calendar');
   }
 
   // 房间入口：关着的木门。没有门会像密室，门框/门板/把手给房间一个“出口”。
@@ -1854,7 +1949,7 @@
       color: 0x7d1224, roughness: 0.25, transparent: true, opacity: 0.88,
     });
     const candleMat = new THREE.MeshStandardMaterial({
-      color: 0xffcf8a, emissive: 0xffa040, emissiveIntensity: 0.9, roughness: 0.5,
+      color: 0xffcf8a, emissive: 0xffa040, emissiveIntensity: 2.0, roughness: 0.5,
     });
     // 酒瓶颜色：绿/琥珀/深紫/香槟金，再加两支透明感和一支蓝色利口酒。
     // 颜色多了，三层酒架才不像同一批货复制出来的。
@@ -2028,80 +2123,7 @@
       scene.add(g);
     }
 
-    // ---------- 咖啡小圆桌（桌面 310px≈0.8m，椅子 0.5m 正好） ----------
-    function makeCafeTable(cx, cz, a0, noCandle) {
-      const topY = floorY + 310;
-      contact(cx, cz, 155, 0.20);
-
-      add(new THREE.Mesh(new THREE.CylinderGeometry(130, 130, 18, 28), counterWood), cx, topY, cz);
-      add(new THREE.Mesh(new THREE.CylinderGeometry(116, 116, 22, 24), darkWood), cx, topY - 20, cz);
-      add(new THREE.Mesh(new THREE.CylinderGeometry(14, 18, 270, 14), darkWood), cx, floorY + 135, cz);
-      add(new THREE.Mesh(new THREE.CylinderGeometry(64, 72, 14, 20), darkWood), cx, floorY + 7, cz);
-
-      // 杯垫 + 两支酒杯 + 小烛台
-      const matY = topY + 9;
-      for (const off of [-70, 70]) {
-        add(new THREE.Mesh(new THREE.CylinderGeometry(34, 34, 3, 16), darkWood),
-            cx + off, matY + 1, cz + 28, 0, true);
-        makeGlass(cx + off, matY + 3, cz + 28, 0.82);
-      }
-      if (!noCandle) {
-        add(new THREE.Mesh(new THREE.CylinderGeometry(9, 11, 22, 12), brassMat), cx, matY + 11, cz - 38);
-        const flame = add(new THREE.Mesh(new THREE.SphereGeometry(8, 10, 8), candleMat),
-            cx, matY + 30, cz - 38, 0, true);
-        // 火苗单独记下来做轻微伸缩；材质是共享的，所以只动 transform
-        candleFlames.push({ m: flame, baseX: cx, baseY: matY + 30, phase: Math.random() * Math.PI * 2 });
-      }
-
-      chairAtTable(cx, cz, 250, a0);
-      chairAtTable(cx, cz, 250, a0 + 2.9);
-    }
-
-    // ---------- 靠窗那张：圆桌 + 花瓶 + 两把椅子 ----------
-    const tx = W / 2 + 330, tz = -H / 2 - 240;   // ≈ 1038, -608
-    makeCafeTable(tx, tz, 1.05, true);          // 这张桌放花瓶，不放烛台，避免重叠
-
-    const topY = floorY + 310;
-    const vaseProfile = [
-      [0, 0], [30, 0], [38, 10], [46, 44], [42, 82], [27, 112],
-      [19, 128], [22, 140], [19, 152],
-    ].map(p => new THREE.Vector2(p[0], p[1]));
-    const vaseMat = new THREE.MeshStandardMaterial({
-      color: 0x6f9a86, roughness: 0.35, metalness: 0.15,
-    });
-    const vase = add(new THREE.Mesh(new THREE.LatheGeometry(vaseProfile, 28), vaseMat),
-      tx, topY + 9, tz);
-    registerInteractable(vase, 'vase');
-
-    // 花：几根细茎 + 小花头
-    const stemMat = new THREE.MeshStandardMaterial({ color: 0x3a6b3a, roughness: 0.8 });
-    const petalCols = [0xd98a8a, 0xe8d17a, 0xc9a7d8, 0xf0efe4];
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2 + 0.4;
-      const lean = 10 + (i % 3) * 5;
-      const h = 58 + (i % 2) * 18;
-      const stem = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.6, h, 6), stemMat);
-      stem.position.set(tx + Math.cos(a) * lean * 0.5, topY + 159 + h / 2 - 10, tz + Math.sin(a) * lean * 0.5);
-      stem.rotation.z = Math.cos(a) * 0.12;
-      stem.rotation.x = -Math.sin(a) * 0.12;
-      scene.add(stem);
-
-      const head = new THREE.Mesh(
-        new THREE.SphereGeometry(6.5, 10, 8),
-        new THREE.MeshStandardMaterial({ color: petalCols[i % petalCols.length], roughness: 0.55 })
-      );
-      head.position.set(
-        tx + Math.cos(a) * lean,
-        topY + 159 + h - 6,
-        tz + Math.sin(a) * lean
-      );
-      head.castShadow = true;
-      scene.add(head);
-    }
-
-    // ---------- 另外两桌（都在正交视野外） ----------
-    makeCafeTable(-1180, -650, 0.55);
-    makeCafeTable(-1200, 700, 1.65);
+    // 咖啡区家具改成每局随机的 buildCafeSet()，见 buildRoom。
 
     // ---------- 生活细节：盆栽、蜡烛青烟、偶尔的苍蝇 ----------
     // 参考 three.js 社区常见的 "wind sway + particle smoke + bezier fly" 做法，
@@ -2474,16 +2496,644 @@
     return out;
   }
 
+  // ================================================================
+  //  休闲区随机布置（每局重建）
+  //  三张小圆桌 + 椅子 + 杯瓶/烟灰缸/水果盘；位置按区域采样并做距离
+  //  检查，桌面上按角度分槽，避免堆叠/穿模。点击花瓶仍会晃动。
+  // ================================================================
+  let cafeSeed = 1;
+  function cafeRand() {
+    cafeSeed = (cafeSeed * 16807) % 2147483647;
+    return (cafeSeed - 1) / 2147483646;
+  }
+
+  function disposeGroup(root) {
+    const seen = new Set();
+    root.traverse(o => {
+      if (o.geometry && !seen.has(o.geometry)) { seen.add(o.geometry); o.geometry.dispose(); }
+      if (o.material) {
+        const ms = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of ms) {
+          if (seen.has(m)) continue;
+          seen.add(m);
+          if (m.map && m.map.dispose) m.map.dispose();
+          m.dispose();
+        }
+      }
+    });
+  }
+
+  function buildCafeSet() {
+    const floorY = FLOOR_Y + 1;
+    if (!cafeRoot) {
+      cafeRoot = new THREE.Group();
+      scene.add(cafeRoot);
+    } else {
+      disposeGroup(cafeRoot);
+      cafeRoot.clear();
+      for (let i = interactables.length - 1; i >= 0; i--) {
+        if (interactables[i].userData.interact === 'vase') interactables.splice(i, 1);
+      }
+    }
+    cafeSeed = (Date.now() % 2147483646) + 1;
+    cafeColliders.length = 0;
+
+    const woodMat = new THREE.MeshStandardMaterial({
+      map: woodTexture(2, 1), color: 0x6b3d22, roughness: 0.55,
+    });
+    const darkWood = new THREE.MeshStandardMaterial({
+      map: woodTexture(2, 1), color: 0x3d2314, roughness: 0.66,
+    });
+    const fabricMat = new THREE.MeshStandardMaterial({ color: 0x5c2026, roughness: 0.92 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xb08a45, roughness: 0.32, metalness: 0.75 });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0xdfeee8, roughness: 0.06, metalness: 0.05,
+      transparent: true, opacity: 0.30, side: THREE.DoubleSide, depthWrite: false,
+    });
+    const wineMat = new THREE.MeshStandardMaterial({ color: 0x6d1020, roughness: 0.22, transparent: true, opacity: 0.9 });
+    const ceramicMat = new THREE.MeshStandardMaterial({ color: 0xd8d2c4, roughness: 0.42 });
+    const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.24, depthWrite: false });
+    const plateMat = new THREE.MeshStandardMaterial({ color: 0xe9e4d8, roughness: 0.4 });
+
+    function shadowAt(parent, x, y, z, r, op) {
+      const m = new THREE.Mesh(new THREE.CircleGeometry(r, 20), shadowMat.clone());
+      m.material.opacity = op == null ? 0.24 : op;
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(x, y, z);
+      m.renderOrder = 1;
+      m.userData.shadow = true;
+      m.castShadow = false;
+      m.receiveShadow = false;
+      parent.add(m);
+      return m;
+    }
+
+    // ---- 小圆桌 ----
+    function makeTable() {
+      const g = new THREE.Group();
+      const topY = 310;
+      const a = new THREE.Mesh(new THREE.CylinderGeometry(130, 130, 18, 28), woodMat);
+      a.position.y = topY; g.add(a);
+      const b = new THREE.Mesh(new THREE.CylinderGeometry(116, 116, 22, 24), darkWood);
+      b.position.y = topY - 20; g.add(b);
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(14, 18, 270, 14), darkWood);
+      c.position.y = 135; g.add(c);
+      const d = new THREE.Mesh(new THREE.CylinderGeometry(64, 72, 14, 20), darkWood);
+      d.position.y = 7; g.add(d);
+      shadowAt(g, 0, 1.6, 0, 155, 0.22);
+      g.traverse(o => { if (o.isMesh && !o.userData.shadow) { o.castShadow = true; o.receiveShadow = true; } });
+      return g;
+    }
+
+    // ---- 椅子（正面朝本地 -X） ----
+    function makeChair() {
+      const g = new THREE.Group();
+      const seatH = 190, seatW = 200, seatD = 210, legT = 22;
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(seatD, 22, seatW), woodMat);
+      seat.position.y = seatH; g.add(seat);
+      const cush = new THREE.Mesh(new THREE.BoxGeometry(seatD - 16, 12, seatW - 16), fabricMat);
+      cush.position.y = seatH + 17; g.add(cush);
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const leg = new THREE.Mesh(new THREE.BoxGeometry(legT, seatH, legT), darkWood);
+          leg.position.set(sx * (seatD / 2 - 16), seatH / 2, sz * (seatW / 2 - 16));
+          g.add(leg);
+        }
+      }
+      for (const sz of [-1, 1]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(22, 180, 22), darkWood);
+        post.position.set(seatD / 2 - 14, seatH + 90, sz * (seatW / 2 - 14));
+        g.add(post);
+      }
+      const back = new THREE.Mesh(new THREE.BoxGeometry(18, 44, seatW - 12), woodMat);
+      back.position.set(seatD / 2 - 14, seatH + 168, 0); g.add(back);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(14, 22, seatW - 60), darkWood);
+      rail.position.set(seatD / 2 - 14, seatH + 96, 0); g.add(rail);
+      g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      return g;
+    }
+
+    // ---- 酒杯（可带酒） ----
+    const glassProf = [
+      [0, 0], [28, 0], [30, 3], [8, 10], [5, 20], [5, 48],
+      [7, 54], [22, 60], [28, 72], [25, 84], [20, 92],
+    ].map(p => new THREE.Vector2(p[0], p[1]));
+    function makeGlass(fill) {
+      const g = new THREE.Group();
+      const cup = new THREE.Mesh(new THREE.LatheGeometry(glassProf, 18), glassMat);
+      cup.renderOrder = 3;
+      g.add(cup);
+      if (fill > 0) {
+        // 酒只画在杯肚宽处（y≈60 往上），别让圆柱穿透杯柄/杯底
+        const h = 3 + fill * 20;
+        const liq = new THREE.Mesh(new THREE.CylinderGeometry(18, 17, h, 14), wineMat);
+        liq.position.y = 60 + h / 2;
+        g.add(liq);
+      }
+      return g;
+    }
+
+    // ---- 酒瓶（fill: 0..1，倒下时传 0） ----
+    function makeBottle(colorHex, fill, scale) {
+      const s = scale || 1;
+      const g = new THREE.Group();
+      const prof = [
+        [0, 0], [22, 0], [26, 6], [26, 40], [18, 52], [10, 64],
+        [8, 90], [10, 96], [8, 104], [7, 112],
+      ].map(p => new THREE.Vector2(p[0] * s, p[1] * s));
+      const glass = new THREE.Mesh(new THREE.LatheGeometry(prof, 16),
+        new THREE.MeshStandardMaterial({
+          color: colorHex, roughness: 0.18, metalness: 0.08,
+          transparent: true, opacity: 0.78,
+        }));
+      glass.renderOrder = 2;
+      g.add(glass);
+      if (fill > 0) {
+        // 液面保持在瓶身粗段（y<40），低于瓶肩，不会从细颈穿出来
+        const h = Math.max(6, Math.min(34, fill * 36)) * s;
+        const liq = new THREE.Mesh(new THREE.CylinderGeometry(16 * s, 20 * s, h, 14),
+          new THREE.MeshStandardMaterial({ color: 0x5b0f1c, roughness: 0.2, transparent: true, opacity: 0.92 }));
+        liq.position.y = 5 * s + h / 2;
+        g.add(liq);
+      }
+      return g;
+    }
+
+    // ---- 烟灰缸 + 雪茄 ----
+    function makeCigar(lit, len) {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 5, len, 10),
+        new THREE.MeshStandardMaterial({ color: 0x5a3618, roughness: 0.82 }));
+      body.rotation.z = Math.PI / 2;
+      g.add(body);
+      const ash = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.6, 8, 10),
+        new THREE.MeshStandardMaterial({ color: 0x9a948a, roughness: 0.95 }));
+      ash.rotation.z = Math.PI / 2;
+      ash.position.x = len / 2 + 4;
+      g.add(ash);
+      if (lit) {
+        const ember = new THREE.Mesh(new THREE.SphereGeometry(4.2, 8, 6),
+          new THREE.MeshStandardMaterial({
+            color: 0xff7a2a, emissive: 0xff5a10, emissiveIntensity: 2.4, roughness: 0.5,
+          }));
+        ember.position.x = len / 2 + 8.5;
+        g.add(ember);
+      }
+      return g;
+    }
+
+    function makeAshtray() {
+      const g = new THREE.Group();
+      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(36, 40, 12, 20), ceramicMat);
+      bowl.position.y = 6; g.add(bowl);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(34, 3.5, 8, 20), ceramicMat);
+      rim.rotation.x = Math.PI / 2; rim.position.y = 12; g.add(rim);
+      const inner = new THREE.Mesh(new THREE.CylinderGeometry(27, 27, 3, 18),
+        new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: 0.9 }));
+      inner.position.y = 12; g.add(inner);
+      const n = Math.floor(cafeRand() * 4);
+      for (let i = 0; i < n; i++) {
+        const lit = cafeRand() < 0.5;
+        const len = lit ? 26 + cafeRand() * 24 : 46 + cafeRand() * 22;
+        const cg = makeCigar(lit, len);
+        cg.position.set((cafeRand() - 0.5) * 16, 13, (cafeRand() - 0.5) * 16);
+        cg.rotation.y = cafeRand() * Math.PI;
+        g.add(cg);
+      }
+      return g;
+    }
+
+    // ---- 果盘 / 意面 / 牛排 ----
+    function makePlate() {
+      const g = new THREE.Group();
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(54, 47, 5, 24), plateMat);
+      p.position.y = 2.5; g.add(p);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(50, 3, 6, 24), plateMat);
+      rim.rotation.x = Math.PI / 2; rim.position.y = 5; g.add(rim);
+      return g;
+    }
+    function makeFruitBowl() {
+      const g = makePlate();
+      const apple = new THREE.Mesh(new THREE.SphereGeometry(17, 12, 10),
+        new THREE.MeshStandardMaterial({ color: 0xa3221f, roughness: 0.5 }));
+      apple.scale.y = 0.92; apple.position.set(-14, 20, -7); g.add(apple);
+      const orange = new THREE.Mesh(new THREE.SphereGeometry(18, 12, 10),
+        new THREE.MeshStandardMaterial({ color: 0xd98217, roughness: 0.65 }));
+      orange.position.set(17, 21, 8); g.add(orange);
+      const ban = new THREE.Mesh(new THREE.TorusGeometry(19, 6, 8, 14, Math.PI * 0.9),
+        new THREE.MeshStandardMaterial({ color: 0xe8c93a, roughness: 0.6 }));
+      ban.rotation.set(Math.PI / 2, 0, 0.4); ban.position.set(0, 24, 0); g.add(ban);
+      return g;
+    }
+    function makePasta() {
+      const g = makePlate();
+      const nest = new THREE.Mesh(new THREE.TorusGeometry(22, 6, 8, 18, Math.PI * 1.7),
+        new THREE.MeshStandardMaterial({ color: 0xd8b45a, roughness: 0.7 }));
+      nest.rotation.x = Math.PI / 2; nest.position.y = 15; g.add(nest);
+      const sauce = new THREE.Mesh(new THREE.SphereGeometry(16, 12, 8),
+        new THREE.MeshStandardMaterial({ color: 0x8a2018, roughness: 0.6 }));
+      sauce.scale.set(1, 0.35, 1); sauce.position.y = 16; g.add(sauce);
+      return g;
+    }
+    function makeSteak() {
+      const g = makePlate();
+      const meat = new THREE.Mesh(new THREE.SphereGeometry(27, 14, 10),
+        new THREE.MeshStandardMaterial({ color: 0x5e2414, roughness: 0.55 }));
+      meat.scale.set(1, 0.34, 1.22); meat.position.y = 16; g.add(meat);
+      return g;
+    }
+
+    // ---- 花瓶（可点击晃动） ----
+    function makeVase() {
+      const g = new THREE.Group();
+      const prof = [
+        [0, 0], [30, 0], [38, 10], [46, 44], [42, 82], [27, 112],
+        [19, 128], [22, 140], [19, 152],
+      ].map(p => new THREE.Vector2(p[0], p[1]));
+      const v = new THREE.Mesh(new THREE.LatheGeometry(prof, 24),
+        new THREE.MeshStandardMaterial({ color: 0x6f9a86, roughness: 0.35, metalness: 0.15 }));
+      v.position.y = 9; g.add(v);
+      const stemMat = new THREE.MeshStandardMaterial({ color: 0x3a6b3a, roughness: 0.8 });
+      const petalCols = [0xd98a8a, 0xe8d17a, 0xc9a7d8, 0xf0efe4];
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2 + 0.4;
+        const lean = 10 + (i % 3) * 5;
+        const hh = 58 + (i % 2) * 18;
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.6, hh, 6), stemMat);
+        stem.position.set(Math.cos(a) * lean * 0.5, 159 + hh / 2 - 10, Math.sin(a) * lean * 0.5);
+        stem.rotation.z = Math.cos(a) * 0.12;
+        stem.rotation.x = -Math.sin(a) * 0.12;
+        g.add(stem);
+        const head = new THREE.Mesh(new THREE.SphereGeometry(6.5, 10, 8),
+          new THREE.MeshStandardMaterial({ color: petalCols[i % petalCols.length], roughness: 0.55 }));
+        head.position.set(Math.cos(a) * lean, 159 + hh - 6, Math.sin(a) * lean);
+        g.add(head);
+      }
+      registerInteractable(g, 'vase');
+      return g;
+    }
+
+    // ---- 三张桌的位置：区域采样 + 间距检查 ----
+    const zones = [
+      { x0: -2200, x1: -1480, z0: -1100, z1: 1020 },
+      { x0: 1480, x1: 2200, z0: -1100, z1: 1020 },
+      { x0: -820, x1: 820, z0: 800, z1: 900 },
+    ];
+    const centers = [];
+    for (let zi = 0; zi < zones.length; zi++) {
+      const z0 = zones[zi];
+      let placed = null;
+      for (let tries = 0; tries < 80 && !placed; tries++) {
+        const cx = z0.x0 + cafeRand() * (z0.x1 - z0.x0);
+        const cz = z0.z0 + cafeRand() * (z0.z1 - z0.z0);
+        if (Math.abs(cx) < 980 && Math.abs(cz) < 560) continue;   // 球台
+        if (cz > 1330) continue;                                  // 吧台
+        if (cx < -2520 && cz < -1650) continue;                   // 钢琴
+        if (Math.abs(cx) > 2500 || Math.abs(cz) > 2200) continue; // 墙
+        let ok = true;
+        for (const c of centers) {
+          if (Math.hypot(cx - c.x, cz - c.z) < 760) { ok = false; break; }
+        }
+        if (ok) placed = { x: cx, z: cz };
+      }
+      if (!placed) placed = { x: (z0.x0 + z0.x1) / 2, z: (z0.z0 + z0.z1) / 2 };
+      centers.push(placed);
+      cafeColliders.push({ x: placed.x, z: placed.z, r: 205 });
+    }
+
+    let toppledUsed = false;
+    for (let ti = 0; ti < centers.length; ti++) {
+      const c = centers[ti];
+      const table = makeTable();
+      table.position.set(c.x, floorY, c.z);
+      table.rotation.y = cafeRand() * Math.PI * 2;
+      cafeRoot.add(table);
+
+      // 椅子 2~3 把，其中最多一把倒地
+      const n = 2 + (cafeRand() < 0.55 ? 1 : 0);
+      const a0 = cafeRand() * Math.PI * 2;
+      const chairAngles = [];
+      for (let i = 0; i < n; i++) {
+        const a = a0 + (i / n) * Math.PI * 2 + (cafeRand() - 0.5) * 0.45;
+        const cx = c.x + Math.cos(a) * 252;
+        const cz = c.z + Math.sin(a) * 252;
+        if (Math.abs(cx) > 2860 || Math.abs(cz) > 2380) continue;
+        const ch = makeChair();
+        let toppled = false;
+        if (!toppledUsed && n >= 3 && cafeRand() < 0.18) { toppled = true; toppledUsed = true; }
+        ch.rotation.y = -a;
+        if (toppled) {
+          ch.position.set(c.x + Math.cos(a) * 310, floorY + 108, c.z + Math.sin(a) * 310);
+          ch.rotation.z = 1.32;
+          ch.rotation.x = (cafeRand() - 0.5) * 0.25;
+        } else {
+          ch.position.set(cx, floorY, cz);
+        }
+        cafeRoot.add(ch);
+        chairAngles.push(a);
+      }
+
+      // 桌面分槽：0 主位（盘/花瓶），1~3 杯瓶烟缸
+      const topY = 310 + 9;
+      const slotA = [0, 1, 2, 3].map(i => table.rotation.y + i * Math.PI / 2 + (cafeRand() - 0.5) * 0.5);
+      const slotR = [64, 82, 82, 82];
+      const used = [false, false, false, false];
+      function nextSlot() {
+        for (let i = 0; i < 4; i++) if (!used[i]) { used[i] = true; return i; }
+        return -1;
+      }
+      const hasPlate = cafeRand() < 0.5;
+      if (hasPlate) {
+        const pick = cafeRand();
+        const plate = pick < 0.4 ? makeFruitBowl() : (pick < 0.72 ? makePasta() : makeSteak());
+        plate.position.set(Math.cos(slotA[0]) * 38, topY, Math.sin(slotA[0]) * 38);
+        plate.rotation.y = cafeRand() * Math.PI * 2;
+        table.add(plate);
+        used[0] = true;
+      }
+      if (!hasPlate && (ti === 0 || ti === 1)) {
+        // 圆盘和花瓶体积都大，别放同一张桌
+        let vi = 1;
+        if (used[vi]) vi = nextSlot();
+        if (vi >= 0) {
+          used[vi] = true;
+          const vase = makeVase();
+          vase.position.set(Math.cos(slotA[vi]) * 86, topY - 6, Math.sin(slotA[vi]) * 86);
+          table.add(vase);
+        }
+      }
+      const glasses = 1 + (cafeRand() < 0.65 ? 1 : 0);
+      for (let gi = 0; gi < glasses; gi++) {
+        const si = nextSlot();
+        if (si < 0) break;
+        const gl = makeGlass(0.15 + cafeRand() * 0.55);
+        gl.position.set(Math.cos(slotA[si]) * slotR[si], topY, Math.sin(slotA[si]) * slotR[si]);
+        gl.rotation.y = cafeRand() * Math.PI * 2;
+        table.add(gl);
+      }
+      if (cafeRand() < 0.62) {
+        const si = nextSlot();
+        if (si >= 0) {
+          const bottle = makeBottle([0x1d4a2a, 0x6a3a10, 0x2b2338][(cafeRand() * 3) | 0],
+            0.2 + cafeRand() * 0.55, 0.92 + cafeRand() * 0.16);
+          bottle.position.set(Math.cos(slotA[si]) * slotR[si], topY, Math.sin(slotA[si]) * slotR[si]);
+          bottle.rotation.y = cafeRand() * Math.PI * 2;
+          table.add(bottle);
+        }
+      }
+      if (cafeRand() < 0.7) {
+        const si = nextSlot();
+        if (si >= 0) {
+          const ash = makeAshtray();
+          ash.position.set(Math.cos(slotA[si]) * 66, topY, Math.sin(slotA[si]) * 66);
+          ash.rotation.y = cafeRand() * Math.PI * 2;
+          table.add(ash);
+        }
+      }
+
+      // 地上偶尔一个倒下的空瓶/空杯（避开椅子的角度）
+      if (cafeRand() < 0.55) {
+        let fa = cafeRand() * Math.PI * 2, ok = true;
+        for (const ca of chairAngles) {
+          let d = Math.abs(fa - ca) % (Math.PI * 2);
+          if (d > Math.PI) d = Math.PI * 2 - d;
+          if (d < 0.55) { ok = false; break; }
+        }
+        if (ok) {
+          const fallen = makeBottle(0x1d4a2a, 0, 0.95);
+          fallen.position.set(c.x + Math.cos(fa) * 228, floorY + 20, c.z + Math.sin(fa) * 228);
+          fallen.rotation.set(0, cafeRand() * Math.PI * 2, Math.PI / 2);
+          cafeRoot.add(fallen);
+          const sh = new THREE.Mesh(new THREE.CircleGeometry(46, 16), shadowMat.clone());
+          sh.material.opacity = 0.18;
+          sh.rotation.x = -Math.PI / 2;
+          sh.position.set(fallen.position.x, floorY + 1.6, fallen.position.z);
+          cafeRoot.add(sh);
+        }
+      }
+    }
+
+    // 吧台上：随机杯瓶 + 一个烟灰缸，位置避开已有的固定杯瓶
+    const barY = floorY + 440 + 2;
+    const bg1 = makeGlass(0.15 + cafeRand() * 0.6);
+    bg1.position.set(-1020, barY, 1670);
+    cafeRoot.add(bg1);
+    if (cafeRand() < 0.7) {
+      const bg2 = makeGlass(0.15 + cafeRand() * 0.6);
+      bg2.position.set(-930, barY, 1650);
+      cafeRoot.add(bg2);
+    }
+    const bb = makeBottle([0x1d4a2a, 0x6a3a10, 0x2b2338][(cafeRand() * 3) | 0],
+      0.2 + cafeRand() * 0.5, 1.0);
+    bb.position.set(1080, barY, 1660);
+    bb.rotation.y = cafeRand() * Math.PI;
+    cafeRoot.add(bb);
+    const barAsh = makeAshtray();
+    barAsh.position.set(1180, barY, 1660);
+    barAsh.rotation.y = cafeRand() * Math.PI;
+    cafeRoot.add(barAsh);
+  }
+
+  function redealDecor() {
+    if (!scene) return;
+    buildCafeSet();
+  }
+
+  // ================================================================
+  //  立式钢琴（真实比例）
+  //  1500 宽 × 1200 高 × 600 深 mm → 572 × 457 × 229 px。
+  //  靠 -X 墙、窗和挂画之间，正面朝 +X。点击琴身切换 BGM。
+  // ================================================================
+  function pianoKeysTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 1024;
+    const g = c.getContext('2d');
+    // 白键：沿 y 方向一排；x 方向是琴键进深
+    const n = 52, kw = 1024 / n;
+    const bg = g.createLinearGradient(0, 0, 256, 0);
+    bg.addColorStop(0, '#cfc2a4'); bg.addColorStop(0.55, '#f6efd8'); bg.addColorStop(1, '#fffaf0');
+    g.fillStyle = bg; g.fillRect(0, 0, 256, 1024);
+    g.strokeStyle = 'rgba(60,44,28,0.55)'; g.lineWidth = 1.4;
+    for (let i = 0; i <= n; i++) {
+      g.beginPath(); g.moveTo(0, i * kw); g.lineTo(256, i * kw); g.stroke();
+    }
+    // 黑键：每个八度白键 0/1/3/4/5 后面各一个，靠近琴背一侧
+    const blackAfter = [0, 1, 3, 4, 5];
+    g.fillStyle = '#16110c';
+    for (let o = 0; o < 7; o++) {
+      for (const off of blackAfter) {
+        const wi = o * 7 + off;
+        if (wi >= n - 1) continue;
+        const y = (wi + 1) * kw - kw * 0.31;
+        g.fillRect(0, y, 150, kw * 0.62);
+      }
+    }
+    g.fillStyle = 'rgba(255,255,255,0.10)';
+    for (const off of [0, 1, 3, 4, 5]) g.fillRect(8, 0, 4, 1024);
+    const tex = new THREE.CanvasTexture(c);
+    tex.anisotropy = 4;
+    return tex;
+  }
+
+  function pianoSheetTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 160;
+    const g = c.getContext('2d');
+    g.fillStyle = '#efe6cf'; g.fillRect(0, 0, 256, 160);
+    g.strokeStyle = 'rgba(60,50,40,0.55)'; g.lineWidth = 0.8;
+    for (let s = 0; s < 3; s++) {
+      const y0 = 26 + s * 44;
+      for (let i = 0; i < 5; i++) {
+        g.beginPath(); g.moveTo(12, y0 + i * 5); g.lineTo(244, y0 + i * 5); g.stroke();
+      }
+      g.fillStyle = 'rgba(30,24,18,0.85)';
+      for (let i = 0; i < 9; i++) {
+        g.beginPath();
+        g.ellipse(24 + i * 26, y0 + 4 + ((i * 7 + s * 3) % 10), 2.6, 1.9, -0.35, 0, 6.283);
+        g.fill();
+      }
+    }
+    const tex = new THREE.CanvasTexture(c);
+    return tex;
+  }
+
+  function buildPiano() {
+    const floorY = FLOOR_Y + 2;
+    const PW = 572;                       // 宽（沿 Z）
+    const H = 457;                        // 高
+    const backX = -WALL_HX + 13;          // 琴背贴墙
+    const bodyD = 205;
+    const bodyFront = backX + bodyD;
+    const cz = -2150;                     // 窗（z=0）与挂画（z=-1750）之间
+    const g = new THREE.Group();
+
+    const lacquer = new THREE.MeshStandardMaterial({
+      map: woodTexture(4, 2), color: 0x241410, roughness: 0.36, metalness: 0.10,
+    });
+    const darkWood = new THREE.MeshStandardMaterial({
+      map: woodTexture(2, 1), color: 0x302018, roughness: 0.48,
+    });
+    const brass = new THREE.MeshStandardMaterial({
+      color: 0xc9a44e, roughness: 0.28, metalness: 0.85,
+    });
+    const shadowMat = new THREE.MeshBasicMaterial({
+      color: 0x000000, transparent: true, opacity: 0.24, depthWrite: false,
+    });
+
+    function part(geo, mat, x, y, z, rx, rz) {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      if (rx) m.rotation.x = rx;
+      if (rz) m.rotation.z = rz;
+      m.castShadow = true; m.receiveShadow = true;
+      g.add(m);
+      return m;
+    }
+
+    // 琴箱：背板 + 侧板一体的大盒子
+    part(new THREE.BoxGeometry(bodyD, 395, PW - 14), lacquer,
+      backX + bodyD / 2, floorY + 232, cz);
+    // 顶盖
+    part(new THREE.BoxGeometry(bodyD + 20, 18, PW + 4), lacquer,
+      backX + bodyD / 2 + 4, floorY + 439, cz);
+    // 下前板
+    part(new THREE.BoxGeometry(14, 246, PW - 34), darkWood,
+      bodyFront + 4, floorY + 136, cz);
+    // 键床（伸出的台面）
+    part(new THREE.BoxGeometry(124, 24, PW - 20), lacquer,
+      bodyFront + 54, floorY + 266, cz);
+    // 琴键面
+    const keys = part(new THREE.PlaneGeometry(116, PW - 64), new THREE.MeshStandardMaterial({
+      map: pianoKeysTexture(), roughness: 0.32, metalness: 0.02,
+    }), bodyFront + 54, floorY + 278.6, cz);
+    keys.rotation.x = -Math.PI / 2;
+    keys.castShadow = false;
+    // 黑键做成实体（InstancedMesh 一次 draw call）：远看键床不再是一条白板
+    {
+      const keyW = (PW - 64) / 52;
+      const blackGeo = new THREE.BoxGeometry(66, 9, keyW * 0.62);
+      const blackMat = new THREE.MeshStandardMaterial({ color: 0x0b0806, roughness: 0.32 });
+      const spots = [];
+      for (let o = 0; o < 7; o++) {
+        for (const off of [0, 1, 3, 4, 5]) {
+          const wi = o * 7 + off;
+          if (wi >= 51) continue;
+          spots.push(cz - (PW - 64) / 2 + (wi + 1) * keyW);
+        }
+      }
+      const inst = new THREE.InstancedMesh(blackGeo, blackMat, spots.length);
+      const dummy = new THREE.Object3D();
+      for (let i = 0; i < spots.length; i++) {
+        dummy.position.set(bodyFront + 34, floorY + 284.5, spots[i]);
+        dummy.updateMatrix();
+        inst.setMatrixAt(i, dummy.matrix);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      inst.castShadow = false;
+      g.add(inst);
+    }
+    // 琴键后方的挡板
+    part(new THREE.BoxGeometry(12, 116, PW - 60), darkWood,
+      bodyFront + 6, floorY + 342, cz);
+    // 谱架 + 乐谱
+    part(new THREE.BoxGeometry(12, 150, 430), darkWood,
+      bodyFront + 12, floorY + 360, cz, 0, 0.10);
+    const sheet = new THREE.Mesh(
+      new THREE.PlaneGeometry(250, 128),
+      new THREE.MeshStandardMaterial({ map: pianoSheetTexture(), roughness: 0.9 })
+    );
+    sheet.position.set(bodyFront + 20, floorY + 366, cz);
+    sheet.rotation.y = Math.PI / 2;
+    sheet.rotation.x = -0.10;
+    sheet.castShadow = false;
+    g.add(sheet);
+    // 琴腿 / 踏瓣
+    for (const sz of [-1, 1]) {
+      part(new THREE.BoxGeometry(16, 240, 26), darkWood,
+        bodyFront - 26, floorY + 122, cz + sz * (PW / 2 - 48));
+    }
+    const pedalY = floorY + 12;
+    for (const dz of [-52, 0, 52]) {
+      part(new THREE.BoxGeometry(72, 7, 18), brass,
+        bodyFront + 74, pedalY, cz + dz);
+    }
+    part(new THREE.BoxGeometry(10, 220, 34), brass, bodyFront + 18, floorY + 118, cz);
+    // 底脚
+    for (const sz of [-1, 1]) {
+      part(new THREE.BoxGeometry(20, 16, 20), brass,
+        bodyFront + 20, floorY + 8, cz + sz * (PW / 2 - 34));
+    }
+    // 琴凳
+    const benchX = bodyFront + 208;
+    part(new THREE.BoxGeometry(150, 15, 360), darkWood, benchX, floorY + 188, cz);
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        part(new THREE.BoxGeometry(14, 182, 14), darkWood,
+          benchX + sx * 58, floorY + 91, cz + sz * 152);
+      }
+    }
+    // 假接触阴影
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(760, 420), shadowMat);
+    sh.rotation.x = -Math.PI / 2;
+    sh.position.set(bodyFront + 24, floorY + 0.8, cz);
+    sh.renderOrder = 1;
+    g.add(sh);
+
+    registerInteractable(g, 'piano');
+    scene.add(g);
+  }
+
   // 窗：砌在 -X 那面墙上。默认巡游机位在 +X/-Z，看过去正好是正面，一眼就是"台球厅有窗"。
   // 结构 = 上下左右框 + 十字中梃 + 一块发光玻璃 + 窗台。
   // 玻璃是 MeshBasicMaterial（不吃光照，永远自己亮着），颜色/亮度由氛围预设改。
   // 主光的方向也照这个窗口来 —— 光是**从窗户进来的**，不是凭空打在台面上。
   function buildWindow() {
-    const wx = -WALL_HX;                 // 墙面内表面
-    const ww = 1500, wh = 780;           // 窗洞：沿 Z 宽 1500、竖直高 780
-    const sillY = FLOOR_Y + 820;
-    const cy = sillY + wh / 2;
-    const T = 46;                        // 框料厚度
+    const wx = -WALL_HX;                        // 墙面内表面
+    const ww = WIN_HALF_Z * 2 - WIN_FRAME * 2;  // 玻璃净宽（1500）
+    const wh = WIN_Y1 - WIN_Y0;                 // 玻璃净高（720）
+    const sillY = WIN_Y0;
+    const cy = (WIN_Y0 + WIN_Y1) / 2;
+    const T = WIN_FRAME;                        // 框料厚度
 
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x2e2318, roughness: 0.72 });
     const frame = (dy, dz, y, z) => {
@@ -2507,17 +3157,30 @@
     sill.castShadow = false; sill.receiveShadow = true;
     scene.add(sill);
 
-    // 玻璃：法线朝 +X（房间内侧）
-    const pane = new THREE.Mesh(
+    // 玻璃：程序化磨砂马赛克窗。窗外世界画在一张 canvas 上，
+    // 再按玻璃砖切成小块，砖缝留细线；这样不需要任何图片资源。
+    windowCanvas = document.createElement('canvas');
+    windowCanvas.width = 384; windowCanvas.height = 200;
+    windowCtx = windowCanvas.getContext('2d');
+    windowScene = document.createElement('canvas');
+    windowScene.width = 192; windowScene.height = 100;
+    windowSceneCtx = windowScene.getContext('2d');
+    windowBlur = document.createElement('canvas');
+    windowBlur.width = 384; windowBlur.height = 200;
+    windowBlurCtx = windowBlur.getContext('2d');
+    windowTex = new THREE.CanvasTexture(windowCanvas);
+    if (THREE.SRGBColorSpace) windowTex.colorSpace = THREE.SRGBColorSpace;
+    windowPane = new THREE.Mesh(
       new THREE.PlaneGeometry(ww, wh),
       new THREE.MeshBasicMaterial({
-        color: 0xdfe8ff, transparent: true, opacity: 0.75, depthWrite: false,
+        map: windowTex, transparent: true, opacity: 1, depthWrite: false,
       })
     );
-    pane.rotation.y = Math.PI / 2;
-    pane.position.set(wx + 8, cy, 0);
-    scene.add(pane);
-    ambRefs.pane = pane;
+    windowPane.rotation.y = Math.PI / 2;
+    windowPane.position.set(wx + 8, cy, 0);
+    scene.add(windowPane);
+    ambRefs.pane = windowPane;
+    drawWindowTexture(performance.now());
 
     // 夜空星点：窗洞外的一块点云，只在 Night 显示。
     const starN = 180;
@@ -2538,6 +3201,699 @@
     );
     starField.visible = false;
     scene.add(starField);
+  }
+
+
+  // ================================================================
+  //  窗外世界 + 磨砂马赛克玻璃
+  //  全部画在 CanvasTexture 上：零外部图片，随氛围/音频事件实时变化。
+  // ================================================================
+  const winStars = [];
+  for (let i = 0; i < 90; i++) {
+    winStars.push({ x: Math.random(), y: Math.random() * 0.62, r: 0.4 + Math.random() * 1.1 });
+  }
+  let winBirdSeed = 0;
+
+  function windowMood() {
+    return ambName === 'auto' ? (autoApplied || autoPreset()) : ambName;
+  }
+
+  function windowEvent(kind, pan) {
+    // pan=0 时随机取一个方向：车和人有时从左往右、有时反过来
+    let p = Number.isFinite(pan) ? pan : 0;
+    if (p === 0 && (kind === 'car' || kind === 'siren')) p = Math.random() < 0.5 ? -1 : 1;
+    if (kind === 'car' || kind === 'siren') {
+      outsideCars.push({
+        x: p < 0 ? -0.18 : 1.18,
+        dir: p < 0 ? 1 : -1,
+        y: 0.66 + Math.random() * 0.10,
+        // 窗外是远处街景，速度按"隔着一条街"来：慢到几乎察觉不到，
+        // 只有盯着看才发现车/人慢慢走过去。
+        speed: 0.030 + Math.random() * 0.018,
+        life: 0,
+      });
+    } else if (kind === 'person') {
+      outsidePeople.push({
+        x: p < 0 ? -0.12 : 1.12,
+        dir: p < 0 ? 1 : -1,
+        y: 0.70 + Math.random() * 0.08,
+        speed: 0.006 + Math.random() * 0.004,
+        life: 0,
+      });
+    } else if (kind === 'bird') {
+      outsideBirds.push({ x: 0.05 + Math.random() * 0.5, y: 0.18 + Math.random() * 0.25,
+        vx: 0.016 + Math.random() * 0.012, life: 0, seed: winBirdSeed++ });
+    }
+    if (outsideCars.length > 4) outsideCars.splice(0, outsideCars.length - 4);
+    if (outsidePeople.length > 3) outsidePeople.splice(0, outsidePeople.length - 3);
+    if (outsideBirds.length > 6) outsideBirds.splice(0, outsideBirds.length - 6);
+    const eff = windowMood();
+    if ((kind === 'car' || kind === 'siren') && (eff === 'evening' || eff === 'night')) {
+      spawnHeadlight(kind === 'siren', p);
+    }
+  }
+
+  function drawWindowTexture(now) {
+    if (!windowCtx || !windowSceneCtx || !windowBlurCtx) return;
+    const W = windowCanvas.width, H = windowCanvas.height;
+    const S = windowScene, SW = S.width, SH = S.height;
+    const c = windowSceneCtx;
+    const eff = windowMood();
+    const t = now / 1000;
+    const dt = windowLastTime ? Math.min(0.15, (now - windowLastTime) / 1000) : 0;
+    windowLastTime = now;
+    const q = qualityName === 'auto' ? autoQuality() : qualityName;
+    const cols = q === 'high' ? 18 : (q === 'medium' ? 14 : 10);
+    const rows = q === 'high' ? 10 : (q === 'medium' ? 8 : 6);
+
+    // ---- 天空 ----
+    const sky = eff === 'night'
+      ? ['#071322', '#02060c']
+      : (eff === 'evening' ? ['#8f4e37', '#2c1a26']
+        : (eff === 'day' ? ['#9fc7df', '#e8d8b8'] : ['#263849', '#0b121b']));
+    const g = c.createLinearGradient(0, 0, 0, SH);
+    g.addColorStop(0, sky[0]); g.addColorStop(1, sky[1]);
+    c.fillStyle = g; c.fillRect(0, 0, SW, SH);
+
+    // ---- 星 / 月 ----
+    if (eff === 'night') {
+      for (const st of winStars) {
+        c.globalAlpha = 0.35 + 0.5 * (0.5 + 0.5 * Math.sin(t * 1.7 + st.x * 20));
+        c.fillStyle = '#dfe9ff';
+        c.beginPath(); c.arc(st.x * SW, st.y * SH, st.r, 0, Math.PI * 2); c.fill();
+      }
+      c.globalAlpha = 1;
+      const mx = SW * 0.72, my = SH * 0.24;
+      const mg = c.createRadialGradient(mx, my, 1, mx, my, 18);
+      mg.addColorStop(0, 'rgba(240,246,255,0.95)');
+      mg.addColorStop(0.35, 'rgba(210,224,255,0.45)');
+      mg.addColorStop(1, 'rgba(180,210,255,0)');
+      c.fillStyle = mg; c.beginPath(); c.arc(mx, my, 18, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#eef4ff'; c.beginPath(); c.arc(mx, my, 6, 0, Math.PI * 2); c.fill();
+    } else {
+      const sx = SW * (eff === 'day' ? 0.68 : 0.55), sy = SH * (eff === 'day' ? 0.22 : 0.30);
+      const sg = c.createRadialGradient(sx, sy, 2, sx, sy, 34);
+      sg.addColorStop(0, eff === 'day' ? 'rgba(255,250,220,0.95)' : 'rgba(255,190,120,0.9)');
+      sg.addColorStop(0.3, eff === 'day' ? 'rgba(255,240,190,0.5)' : 'rgba(255,150,90,0.4)');
+      sg.addColorStop(1, 'rgba(255,220,150,0)');
+      c.fillStyle = sg; c.beginPath(); c.arc(sx, sy, 34, 0, Math.PI * 2); c.fill();
+      c.fillStyle = eff === 'day' ? '#fff8d8' : '#ffd9a0';
+      c.beginPath(); c.arc(sx, sy, eff === 'day' ? 7 : 6, 0, Math.PI * 2); c.fill();
+    }
+
+    // ---- 远处楼群 ----
+    c.fillStyle = eff === 'night' ? '#0a1018' : 'rgba(28,36,44,0.85)';
+    let bx = 0;
+    while (bx < SW) {
+      const bw = 10 + Math.random() * 18;
+      const bh = 8 + Math.random() * 26;
+      c.fillRect(bx, SH * 0.58 - bh, bw, bh);
+      bx += bw + 3;
+    }
+
+    // ---- 树影 ----
+    const sway = Math.sin(t * 0.55) * 1.1 + Math.sin(t * 1.3) * 0.35;
+    c.strokeStyle = eff === 'night' ? '#071018' : 'rgba(18,28,24,0.9)';
+    c.lineWidth = 2.2;
+    c.beginPath();
+    c.moveTo(SW * 0.18, SH);
+    c.quadraticCurveTo(SW * 0.2 + sway, SH * 0.66, SW * 0.22 + sway * 1.5, SH * 0.38);
+    c.stroke();
+    for (let i = 0; i < 7; i++) {
+      const yy = SH * (0.38 + i * 0.05);
+      const side = i % 2 ? 1 : -1;
+      c.lineWidth = 1.1;
+      c.beginPath();
+      c.moveTo(SW * 0.21 + sway * 1.2, yy);
+      c.quadraticCurveTo(SW * (0.21 + side * 0.07) + sway * 2, yy - 3,
+        SW * (0.21 + side * 0.12) + sway * 2.4, yy - 7);
+      c.stroke();
+    }
+    c.fillStyle = eff === 'night' ? 'rgba(6,18,14,0.9)' : 'rgba(24,52,34,0.75)';
+    for (let i = 0; i < 8; i++) {
+      const a = i * 2.1 + sway * 0.1;
+      c.beginPath();
+      c.ellipse(SW * 0.22 + Math.cos(a) * 15, SH * 0.40 + Math.sin(a) * 9, 8, 5, a, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // ---- 街道 ----
+    c.fillStyle = eff === 'night' ? '#05090d' : 'rgba(24,28,33,0.85)';
+    c.fillRect(0, SH * 0.72, SW, SH * 0.28);
+    c.strokeStyle = eff === 'night' ? 'rgba(180,200,230,0.10)' : 'rgba(220,210,180,0.14)';
+    c.lineWidth = 1;
+    c.beginPath(); c.moveTo(0, SH * 0.86); c.lineTo(SW, SH * 0.86); c.stroke();
+
+    // ---- 车 / 人 / 鸟 ----
+    for (let i = outsideCars.length - 1; i >= 0; i--) {
+      const car = outsideCars[i];
+      car.x += car.dir * car.speed * dt;
+      if (car.x < -0.3 || car.x > 1.3) { outsideCars.splice(i, 1); continue; }
+      const cw = SW * 0.085, ch = SH * 0.075;
+      const cx = car.x * SW, cy = car.y * SH;
+      c.fillStyle = 'rgba(10,14,20,0.82)';
+      c.beginPath();
+      c.roundRect(cx - cw / 2, cy - ch, cw, ch, 3);
+      c.fill();
+      c.fillStyle = 'rgba(255,220,150,0.55)';
+      c.fillRect(cx + (car.dir > 0 ? cw / 2 - 2 : -cw / 2), cy - ch * 0.55, 2, 2);
+    }
+    for (let i = outsidePeople.length - 1; i >= 0; i--) {
+      const pp = outsidePeople[i];
+      pp.x += pp.dir * pp.speed * dt;
+      if (pp.x < -0.2 || pp.x > 1.2) { outsidePeople.splice(i, 1); continue; }
+      const px = pp.x * SW, py = pp.y * SH;
+      c.fillStyle = 'rgba(8,12,16,0.8)';
+      c.beginPath(); c.arc(px, py - 10, 2.2, 0, Math.PI * 2); c.fill();
+      c.fillRect(px - 2, py - 8, 4, 8);
+    }
+    for (let i = outsideBirds.length - 1; i >= 0; i--) {
+      const bd = outsideBirds[i];
+      bd.x += bd.vx * dt; bd.life += dt;
+      if (bd.x > 1.25 || bd.life > 26) { outsideBirds.splice(i, 1); continue; }
+      const bx2 = bd.x * SW, by2 = bd.y * SH + Math.sin(t * 3 + bd.seed) * 1.5;
+      c.strokeStyle = 'rgba(15,20,24,0.75)'; c.lineWidth = 0.9;
+      c.beginPath(); c.moveTo(bx2 - 3, by2); c.quadraticCurveTo(bx2, by2 - 2.5, bx2 + 3, by2); c.stroke();
+    }
+
+    // ---- 磨砂：先整张模糊 ----
+    windowBlurCtx.clearRect(0, 0, W, H);
+    try { windowBlurCtx.filter = 'blur(2.8px)'; } catch (e) { /* ignore */ }
+    windowBlurCtx.drawImage(S, 0, 0, W, H);
+    try { windowBlurCtx.filter = 'none'; } catch (e) { /* ignore */ }
+
+    // ---- 马赛克玻璃砖 ----
+    const fc = windowCtx;
+    fc.fillStyle = '#141a22'; fc.fillRect(0, 0, W, H);
+    const tw = W / cols, th = H / rows, gap = 2;
+    for (let ry = 0; ry < rows; ry++) {
+      for (let rx = 0; rx < cols; rx++) {
+        const jx = Math.sin((rx * 12.9 + ry * 7.7)) * 0.6;
+        const jy = Math.cos((rx * 8.3 + ry * 11.1)) * 0.6;
+        fc.globalAlpha = 0.82 + ((rx * 7 + ry * 3) % 5) * 0.035;
+        fc.drawImage(windowBlur,
+          rx * tw + jx, ry * th + jy, tw, th,
+          rx * tw + gap, ry * th + gap, tw - gap * 2, th - gap * 2);
+      }
+    }
+    fc.globalAlpha = 1;
+    fc.strokeStyle = 'rgba(30,38,46,0.55)'; fc.lineWidth = 0.8;
+    for (let rx = 1; rx < cols; rx++) {
+      fc.beginPath(); fc.moveTo(rx * tw, 0); fc.lineTo(rx * tw, H); fc.stroke();
+    }
+    for (let ry = 1; ry < rows; ry++) {
+      fc.beginPath(); fc.moveTo(0, ry * th); fc.lineTo(W, ry * th); fc.stroke();
+    }
+    const sheen = fc.createLinearGradient(0, 0, W, H);
+    sheen.addColorStop(0, 'rgba(220,235,255,0.10)');
+    sheen.addColorStop(0.45, 'rgba(220,235,255,0.02)');
+    sheen.addColorStop(1, 'rgba(255,255,255,0.00)');
+    fc.fillStyle = sheen; fc.fillRect(0, 0, W, H);
+
+    if (windowPane) {
+      windowPane.material.color.setRGB(1, 1, 1);
+      windowPane.material.opacity = 1;
+    }
+    windowTex.needsUpdate = true;
+    windowLastDraw = now;
+  }
+
+  // ---- 窗帘 ----
+  // 布褶靠两层叠加：贴图上的明暗竖条（远景最有效）+ 顶点正弦扰动
+  // （近景/逆光时轮廓会动）。只做顶点位移的话，布料正对镜头时看不出褶。
+  function curtainTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const g = c.getContext('2d');
+    g.fillStyle = '#6b2634'; g.fillRect(0, 0, 256, 256);
+    for (let x = 0; x < 256; x += 16) {
+      const gr = g.createLinearGradient(x, 0, x + 16, 0);
+      gr.addColorStop(0, 'rgba(0,0,0,0.42)');
+      gr.addColorStop(0.45, 'rgba(255,120,130,0.16)');
+      gr.addColorStop(0.62, 'rgba(255,150,150,0.10)');
+      gr.addColorStop(1, 'rgba(0,0,0,0.45)');
+      g.fillStyle = gr; g.fillRect(x, 0, 16, 256);
+    }
+    // 底部压暗一点，像垂到地面的旧丝绒
+    const vg = g.createLinearGradient(0, 0, 0, 256);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(0.82, 'rgba(0,0,0,0.06)');
+    vg.addColorStop(1, 'rgba(0,0,0,0.34)');
+    g.fillStyle = vg; g.fillRect(0, 0, 256, 256);
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    return tex;
+  }
+
+  function buildCurtains() {
+    const wx = -WALL_HX;
+    const ww = WIN_HALF_Z * 2 - WIN_FRAME * 2;
+    const wh = WIN_Y1 - WIN_Y0;
+    const cy = (WIN_Y0 + WIN_Y1) / 2;
+    const mat = new THREE.MeshStandardMaterial({
+      map: curtainTexture(), color: 0xffffff, roughness: 0.82, metalness: 0.0,
+      side: THREE.DoubleSide,
+    });
+    mat.onBeforeCompile = function (shader) {
+      shader.uniforms.uTime = { value: 0 };
+      shader.uniforms.uGust = { value: 0 };
+      shader.vertexShader = 'uniform float uTime;\nuniform float uGust;\n' + shader.vertexShader;
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        [
+          '#include <begin_vertex>',
+          'float hh = uv.y;',
+          'float wave = sin(transformed.x * 0.035 + uTime * 1.1) * (0.5 + hh) * 11.0;',
+          'wave += sin(transformed.x * 0.11 - uTime * 0.7) * (0.25 + hh) * 3.0;',
+          'transformed.z += wave * (0.7 + uGust);',
+        ].join('\n')
+      );
+      curtainMats.push(shader.uniforms);
+    };
+    mat.customProgramCacheKey = function () { return 'snk-curtain'; };
+    const CH = wh + 90;
+    const waist = 0.55;                     // 束带高度（0 = 底，1 = 顶）
+    const tieMat = new THREE.MeshStandardMaterial({
+      color: 0x7d2a38, roughness: 0.72, metalness: 0.0,
+    });
+    for (const side of [-1, 1]) {
+      const geo = new THREE.PlaneGeometry(260, CH, 22, 30);
+      // 漏斗形：腰部收窄，上下展开。顶点在本地 x 方向按高度缩放，
+      // 再往墙里收一点，束带处自然形成一捆布。
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const yn = pos.getY(i) / CH + 0.5;
+        const d = Math.min(1, Math.abs(yn - waist) / Math.max(waist, 1 - waist));
+        const k = 0.42 + 0.58 * Math.pow(d, 1.15);
+        pos.setX(i, pos.getX(i) * k);
+        pos.setZ(i, pos.getZ(i) - (1 - k) * 16);
+      }
+      pos.needsUpdate = true;
+      geo.computeVertexNormals();
+      const m = new THREE.Mesh(geo, mat);
+      m.rotation.y = Math.PI / 2;
+      m.position.set(wx + 58, cy - 10, side * (ww / 2 + 95));
+      m.castShadow = false; m.receiveShadow = true;
+      scene.add(m);
+
+      // 束带：布捆腰部的一圈绳，告诉眼睛"这里被扎住了"
+      const tie = new THREE.Mesh(
+        new THREE.TorusGeometry(58, 5.5, 8, 18),
+        tieMat
+      );
+      tie.rotation.x = Math.PI / 2;
+      tie.position.set(wx + 72, cy - 10 + (waist - 0.5) * CH, side * (ww / 2 + 95));
+      tie.castShadow = false;
+      scene.add(tie);
+    }
+  }
+
+  // ---- 假光柱 / 浮尘 ----
+  // 从当前氛围的太阳位置算光柱方向。光线必须从窗户进来，所以太阳在 +X
+  // （match 预设）时把 X 镜像到 -X 一侧；高度/亮度/颜色照旧跟随预设，
+  // 时间切换（auto）时 updateShafts 每帧重算。
+  function shaftSunInfo() {
+    const eff = windowMood();
+    const a = AMBIENCE[eff] || AMBIENCE.match;
+    const sp = a.sunPos;
+    const sx = sp[0] > 0 ? -sp[0] : sp[0];
+    return {
+      dir: new THREE.Vector3(-sx, -sp[1], -sp[2]).normalize(),
+      color: a.sun[0], power: a.sun[1],
+    };
+  }
+
+  // 光柱 = 窗格本身的平行挤压体。阳光是平行光，穿过窗户时**入口截面
+  // 就等于窗格大小**，不会收成一个点；四条边都带软边，远端按距离渐隐。
+  // 窗是 2×2 格，所以四束光各对应一格，方向随太阳角度变。
+  let shaftMat = null;
+  let shaftKey = '';
+  const shaftPanes = [];
+
+  function buildLightShafts() {
+    lightShafts = new THREE.Group();
+    lightShafts.visible = false;
+    shaftMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(0xffe1a0) },
+        uOpacity: { value: 0.08 },
+      },
+      vertexShader: [
+        'attribute float aT;',
+        'attribute vec2 aUv;',
+        'varying float vT;',
+        'varying vec2 vUv;',
+        'void main() {',
+        '  vT = aT; vUv = aUv;',
+        '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
+        '}',
+      ].join('\n'),
+      fragmentShader: [
+        'uniform vec3 uColor;',
+        'uniform float uOpacity;',
+        'varying float vT;',
+        'varying vec2 vUv;',
+        'void main() {',
+        '  float edge = smoothstep(0.0, 0.14, vUv.x) * (1.0 - smoothstep(0.86, 1.0, vUv.x));',
+        '  float fade = pow(max(0.0, 1.0 - vT), 1.25);',
+        '  float a = uOpacity * edge * fade;',
+        '  gl_FragColor = vec4(uColor * (0.85 + 0.35 * (1.0 - vT)), a);',
+        '}',
+      ].join('\n'),
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    // 玻璃净尺寸 1500×560，中间 26px 十字中梃 → 每格约 737×267。
+    const glassHW = WIN_HALF_Z - WIN_FRAME;          // 750
+    const glassHH = (WIN_Y1 - WIN_Y0) / 2;           // 280
+    const cy = (WIN_Y0 + WIN_Y1) / 2;
+    const paneHW = (glassHW - 13) / 2 - 6;           // 362
+    const paneHH = (glassHH - 13) / 2 - 6;           // 127
+    const cz = (glassHW + 13) / 2;                   // 381.5
+    const cyOff = (glassHH + 13) / 2;                // 146.5
+    shaftPanes.length = 0;
+    // 先建上排：低画质只保留前两束时，留下的是更显眼的上排窗格光。
+    for (const sy of [1, -1]) {
+      for (const sz of [-1, 1]) {
+        shaftPanes.push({ cy: cy + sy * cyOff, cz: sz * cz, hw: paneHW, hh: paneHH });
+        const mesh = new THREE.Mesh(new THREE.BufferGeometry(), shaftMat);
+        mesh.renderOrder = 2;
+        mesh.frustumCulled = false;
+        lightShafts.add(mesh);
+      }
+    }
+    scene.add(lightShafts);
+    updateShafts();
+  }
+
+  // 一格窗 → 一束棱柱。近端四角在窗平面，远端四角 = 近端 + dir*len，
+  // 截面完全不变（平行光），四个侧面各是一块梯形以上下软边。
+  function makeBeamGeometry(pane, dir, len) {
+    const x0 = -WALL_HX + 22;
+    const corners = [
+      new THREE.Vector3(x0, pane.cy - pane.hh, pane.cz - pane.hw),
+      new THREE.Vector3(x0, pane.cy - pane.hh, pane.cz + pane.hw),
+      new THREE.Vector3(x0, pane.cy + pane.hh, pane.cz + pane.hw),
+      new THREE.Vector3(x0, pane.cy + pane.hh, pane.cz - pane.hw),
+    ];
+    const ends = corners.map(c => c.clone().addScaledVector(dir, len));
+    const pos = [], tArr = [], uvArr = [];
+    const face = (a, b, c, d) => {
+      const quad = [a, b, c, d];
+      const ts = [0, 0, 1, 1];
+      const uvs = [[0, 0], [1, 0], [1, 1], [0, 1]];
+      const order = [0, 1, 2, 0, 2, 3];
+      for (const k of order) {
+        pos.push(quad[k].x, quad[k].y, quad[k].z);
+        tArr.push(ts[k]);
+        uvArr.push(uvs[k][0], uvs[k][1]);
+      }
+    };
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4;
+      face(corners[i], corners[j], ends[j], ends[i]);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('aT', new THREE.Float32BufferAttribute(tArr, 1));
+    geo.setAttribute('aUv', new THREE.Float32BufferAttribute(uvArr, 2));
+    return geo;
+  }
+
+  function updateShafts() {
+    if (!lightShafts || !shaftMat) return;
+    const sun = shaftSunInfo();
+    const dir = sun.dir;
+    const qual = qualityName === 'auto' ? autoQuality() : qualityName;
+    const shown = qual === 'high' ? 4 : (qual === 'medium' ? 3 : 2);
+    lightShafts.visible = true;
+    for (let i = 0; i < lightShafts.children.length; i++) {
+      lightShafts.children[i].visible = i < shown;
+    }
+    const key = [dir.x, dir.y, dir.z].map(v => v.toFixed(3)).join(',') + '|' + qual;
+    if (key !== shaftKey) {
+      shaftKey = key;
+      for (let i = 0; i < shaftPanes.length; i++) {
+        const p = shaftPanes[i];
+        const fall = (p.cy - FLOOR_Y) / Math.max(0.14, -dir.y);
+        const len = Math.max(900, Math.min(5400, fall));
+        const mesh = lightShafts.children[i];
+        const old = mesh.geometry;
+        mesh.geometry = makeBeamGeometry(p, dir, len);
+        if (old) old.dispose();
+      }
+    }
+    const col = new THREE.Color(sun.color).lerp(new THREE.Color(0xfff3d8), 0.35);
+    shaftMat.uniforms.uColor.value.copy(col);
+    shaftMat.uniforms.uOpacity.value = 0.05 + 0.075 * Math.min(1, sun.power / 0.7);
+  }
+
+  // ---- 车灯：傍晚/夜里从窗外横穿的光束 ----
+  // 由环境声事件（喇叭/警笛）触发，和窗外的车影同步；白色/黄色/淡蓝
+  // 三种灯，警笛红蓝交替。光束从窗户高度射进来，扫过房间后淡出。
+  let headlight = null;
+  let nextHeadlightAt = 0;
+  function headlightMaterial(color) {
+    return new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color(color) }, uOpacity: { value: 0.20 } },
+      vertexShader: [
+        'attribute float aT;',
+        'attribute vec2 aUv;',
+        'varying float vT;',
+        'varying vec2 vUv;',
+        'void main() {',
+        '  vT = aT; vUv = aUv;',
+        '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
+        '}',
+      ].join('\n'),
+      fragmentShader: [
+        'uniform vec3 uColor;',
+        'uniform float uOpacity;',
+        'varying float vT;',
+        'varying vec2 vUv;',
+        'void main() {',
+        '  float edge = smoothstep(0.0, 0.16, vUv.x) * (1.0 - smoothstep(0.84, 1.0, vUv.x));',
+        '  float fade = pow(max(0.0, 1.0 - vT), 1.1);',
+        '  gl_FragColor = vec4(uColor * (1.1 + 0.5 * (1.0 - vT)), uOpacity * edge * fade);',
+        '}',
+      ].join('\n'),
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+  }
+
+  function carBeamGeo(hw, hh, len, dir) {
+    const corners = [
+      new THREE.Vector3(0, -hh, -hw), new THREE.Vector3(0, -hh, hw),
+      new THREE.Vector3(0, hh, hw), new THREE.Vector3(0, hh, -hw),
+    ];
+    const ends = corners.map(c => c.clone().addScaledVector(dir, len));
+    const pos = [], tArr = [], uvArr = [];
+    const face = (a, b, c, d) => {
+      const quad = [a, b, c, d], ts = [0, 0, 1, 1];
+      const uvs = [[0, 0], [1, 0], [1, 1], [0, 1]];
+      for (const k of [0, 1, 2, 0, 2, 3]) {
+        pos.push(quad[k].x, quad[k].y, quad[k].z);
+        tArr.push(ts[k]);
+        uvArr.push(uvs[k][0], uvs[k][1]);
+      }
+    };
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4;
+      face(corners[i], corners[j], ends[j], ends[i]);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('aT', new THREE.Float32BufferAttribute(tArr, 1));
+    geo.setAttribute('aUv', new THREE.Float32BufferAttribute(uvArr, 2));
+    return geo;
+  }
+
+  function spawnHeadlight(siren, pan) {
+    if (headlight || !scene) return;
+    const tt = perfNow();
+    if (tt < nextHeadlightAt) return;          // 偶尔一辆，别跟着每个喇叭刷屏
+    nextHeadlightAt = tt + 26000 + Math.random() * 34000;
+    const dir = new THREE.Vector3(1, -0.13, 0).normalize();
+    const len = 3800;
+    const cols = siren
+      ? [0xff2424, 0x2a62ff]
+      : [[0xfff4dc, 0xffffff][0], 0xffd27a, 0xdbe8ff];
+    const main = siren ? cols[0] : cols[(Math.random() * 3) | 0];
+    const group = new THREE.Group();
+    const beams = [];
+    for (let i = 0; i < 2; i++) {
+      const mat = headlightMaterial(siren ? cols[i % 2] : main);
+      const mesh = new THREE.Mesh(carBeamGeo(150, 78, len, dir), mat);
+      mesh.position.z = (i ? 1 : -1) * 165;
+      mesh.renderOrder = 3;
+      mesh.frustumCulled = false;
+      group.add(mesh);
+      beams.push(mesh);
+    }
+    const light = new THREE.PointLight(siren ? cols[0] : main, 1.1, 2600, 2);
+    light.position.set(1000, 170, 0);
+    group.add(light);
+    group.position.set(-WALL_HX + 54, 330, 0);
+    (roomRoot || scene).add(group);
+    const fromLeft = !(Number.isFinite(pan) && pan > 0);
+    headlight = {
+      group, beams, light, t: 0, dur: 4.8 + Math.random() * 3.2,
+      z0: fromLeft ? -980 : 980, z1: fromLeft ? 980 : -980,
+      siren, cols, last: perfNow(),
+    };
+  }
+
+  function updateHeadlight(now) {
+    if (!headlight) return;
+    const h = headlight;
+    const dt = Math.min(0.12, Math.max(0, (now - h.last) / 1000));
+    h.last = now;
+    h.t += dt;
+    const u = Math.min(1, h.t / h.dur);
+    const edge = Math.min(1, u / 0.12) * Math.min(1, (1 - u) / 0.12);
+    const z = h.z0 + (h.z1 - h.z0) * u;
+    h.group.position.z = z;
+    h.group.rotation.y = Math.sin(u * Math.PI) * 0.10;
+    let color = h.cols[0];
+    if (h.siren) {
+      const k = Math.sin(h.t * 11) > 0 ? 0 : 1;
+      color = h.cols[k];
+      h.beams[0].material.uniforms.uColor.value.setHex(h.cols[0]);
+      h.beams[1].material.uniforms.uColor.value.setHex(h.cols[1]);
+      h.beams[0].material.uniforms.uOpacity.value = edge * (k === 0 ? 0.30 : 0.08);
+      h.beams[1].material.uniforms.uOpacity.value = edge * (k === 1 ? 0.30 : 0.08);
+      h.light.color.setHex(color);
+      h.light.intensity = edge * (k === 0 ? 2.0 : 1.4);
+    } else {
+      for (const m of h.beams) {
+        m.material.uniforms.uOpacity.value = edge * 0.20;
+      }
+      h.light.color.setHex(color);
+      h.light.intensity = edge * 1.1;
+    }
+    if (u >= 1) {
+      if (h.group.parent) h.group.parent.remove(h.group);
+      disposeGroup(h.group);
+      headlight = null;
+    }
+  }
+
+  function buildMotes() {
+    const n = 180;
+    const pos = new Float32Array(n * 3);
+    moteData = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      const x = -2600 + Math.random() * 2400;
+      const y = FLOOR_Y + 120 + Math.random() * 1200;
+      const z = (Math.random() - 0.5) * 1800;
+      pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
+      moteData[i * 4] = x; moteData[i * 4 + 1] = y; moteData[i * 4 + 2] = z;
+      moteData[i * 4 + 3] = Math.random() * Math.PI * 2;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.PointsMaterial({
+      color: 0xffe0a8, size: 3.2, transparent: true, opacity: 0.22,
+      depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true,
+    });
+    motes = new THREE.Points(geo, mat);
+    motes.frustumCulled = false;
+    scene.add(motes);
+  }
+
+  // 光斑：窗光里的散景。少量、大小不一、颜色各异，缓慢漂移，
+  // 用 additive 的 Sprite（永远面向镜头）叠在光柱附近。
+  function bokehTexture() {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d');
+    const rg = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+    rg.addColorStop(0, 'rgba(255,255,255,0.85)');
+    rg.addColorStop(0.35, 'rgba(255,255,255,0.32)');
+    rg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = rg; g.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  }
+
+  function buildBokeh() {
+    const tex = bokehTexture();
+    const cols = [0xffd9a0, 0xffc070, 0xa8d8ff, 0xfff0c8, 0xffb0a0];
+    bokeh = new THREE.Group();
+    bokehData = [];
+    for (let i = 0; i < 10; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: tex, color: cols[i % cols.length], transparent: true,
+        opacity: 0.10, blending: THREE.AdditiveBlending, depthWrite: false,
+      });
+      const s = new THREE.Sprite(mat);
+      const d = {
+        x: -2950 + Math.random() * 1500,
+        y: 140 + Math.random() * 1050,
+        z: -650 + Math.random() * 1300,
+        ph: Math.random() * Math.PI * 2,
+        size: 34 + Math.random() * 96,
+      };
+      s.position.set(d.x, d.y, d.z);
+      s.scale.set(d.size, d.size, 1);
+      s.renderOrder = 3;
+      bokeh.add(s);
+      bokehData.push(d);
+    }
+    scene.add(bokeh);
+  }
+
+  function configureAtmosphere() {
+    const q = qualityName === 'auto' ? autoQuality() : qualityName;
+    if (lightShafts) { lightShafts.visible = true; updateShafts(); }
+    if (motes) {
+      const n = q === 'high' ? 180 : (q === 'medium' ? 120 : 60);
+      motes.geometry.setDrawRange(0, n);
+    }
+    if (bokeh) {
+      const n = q === 'high' ? 10 : (q === 'medium' ? 8 : 5);
+      for (let i = 0; i < bokeh.children.length; i++) {
+        bokeh.children[i].visible = i < n;
+      }
+    }
+  }
+
+  function updateAtmosphere(now) {
+    const q = qualityName === 'auto' ? autoQuality() : qualityName;
+    // 光柱方向/亮度/颜色每帧跟着太阳预设走（auto 时间切换时自然过渡）
+    updateShafts();
+    updateHeadlight(now);
+    for (let i = 0; i < curtainMats.length; i++) {
+      curtainMats[i].uTime.value = now * 0.001;
+      curtainMats[i].uGust.value = 0.25 + 0.2 * Math.sin(now * 0.00017);
+    }
+    if (motes) {
+      const n = q === 'high' ? 180 : (q === 'medium' ? 120 : 60);
+      const pos = motes.geometry.attributes.position.array;
+      for (let i = 0; i < n; i++) {
+        const p = moteData[i * 4 + 3];
+        pos[i * 3] = moteData[i * 4] + Math.sin(now * 0.00018 + p) * 26;
+        pos[i * 3 + 1] = moteData[i * 4 + 1] + Math.sin(now * 0.00013 + p * 1.7) * 18;
+        pos[i * 3 + 2] = moteData[i * 4 + 2] + Math.cos(now * 0.00012 + p) * 22;
+      }
+      motes.geometry.attributes.position.needsUpdate = true;
+    }
+    if (bokeh && bokehData) {
+      const eff = windowMood();
+      const boost = eff === 'night' ? 0.55 : (eff === 'evening' ? 1.1 : 1.0);
+      const n = q === 'high' ? 10 : (q === 'medium' ? 8 : 5);
+      for (let i = 0; i < n; i++) {
+        const s = bokeh.children[i], d = bokehData[i];
+        s.position.x = d.x + Math.sin(now * 0.00012 + d.ph) * 42;
+        s.position.y = d.y + Math.sin(now * 0.00009 + d.ph * 1.7) * 30;
+        s.position.z = d.z + Math.cos(now * 0.00011 + d.ph) * 36;
+        s.material.opacity = (0.055 + 0.045 * (0.5 + 0.5 * Math.sin(now * 0.0006 + d.ph))) * boost;
+      }
+    }
+    const roomVisible = roomRoot && roomRoot.visible;
+    if (roomVisible && now - windowLastDraw > (q === 'high' ? 55 : (q === 'medium' ? 80 : 140))) {
+      drawWindowTexture(now);
+    }
   }
 
   // 一盏吊灯 = 吊绳 + 锥形灯罩 + 朝下的发光面片 + 一盏不投影的 SpotLight。
@@ -2579,7 +3935,9 @@
     // 朝下的发光面片：灯看着是亮的
     const bulb = new THREE.Mesh(
       new THREE.CircleGeometry(72, 24),
-      new THREE.MeshBasicMaterial({ color: 0xfff0cc, transparent: true, opacity: 0.85 })
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(2.4, 2.1, 1.7), transparent: true, opacity: 0.9,
+      })
     );
     bulb.rotation.x = Math.PI / 2;         // 法线朝下
     bulb.position.y = shadeY - 32;
@@ -3042,7 +4400,9 @@
     let obj = hits[0].object;
     while (obj && !obj.userData.interact) obj = obj.parent;
     if (!obj) return null;
-    if (obj.userData.interact === 'board') return 'board';
+    if (obj.userData.interact === 'board' || obj.userData.interact === 'piano') {
+      return obj.userData.interact;      // 不晃：点击钢琴 = 换 BGM
+    }
     // 同一个物件连点：重置计时，不叠加。
     for (let i = pokeAnims.length - 1; i >= 0; i--) {
       if (pokeAnims[i].obj === obj) pokeAnims.splice(i, 1);
@@ -3119,6 +4479,7 @@
       resizeShadow(lampLights[i], p.lampShadow);
     }
     if (dust) dust.visible = qualityDust && lampVisOn;
+    configureAtmosphere();
   }
 
   function setQuality(name) {
@@ -3126,6 +4487,58 @@
   }
 
   function quality() { return qualityName; }
+
+  // 程序化环境贴图：不做 HDR 文件，画一张等距柱状图再 PMREM 预过滤。
+  // 两侧有窗光和吊灯的亮块，球面/玻璃/漆面就会反射出房间的亮部，
+  // 而不是只有一片死黑。
+  function buildEnvironment() {
+    if (!renderer || !THREE.PMREMGenerator) return;
+    const c = document.createElement('canvas');
+    c.width = 1024; c.height = 512;
+    const g = c.getContext('2d');
+    const sky = g.createLinearGradient(0, 0, 0, 512);
+    sky.addColorStop(0, '#0c1119');
+    sky.addColorStop(0.45, '#1a2430');
+    sky.addColorStop(0.62, '#241d18');
+    sky.addColorStop(1, '#100c09');
+    g.fillStyle = sky; g.fillRect(0, 0, 1024, 512);
+
+    // 窗（-X 方向）：等距柱状图上大致在 u=0.5
+    const win = g.createRadialGradient(512, 250, 10, 512, 250, 260);
+    win.addColorStop(0, 'rgba(230,240,255,1)');
+    win.addColorStop(0.18, 'rgba(200,220,245,0.65)');
+    win.addColorStop(0.55, 'rgba(120,150,190,0.22)');
+    win.addColorStop(1, 'rgba(40,60,90,0)');
+    g.fillStyle = win;
+    g.fillRect(330, 60, 364, 330);
+
+    // 三盏吊灯的暖色高光
+    for (const u of [0.18, 0.5, 0.82]) {
+      const x = u * 1024;
+      const lamp = g.createRadialGradient(x, 110, 2, x, 110, 90);
+      lamp.addColorStop(0, 'rgba(255,235,190,1)');
+      lamp.addColorStop(0.35, 'rgba(255,190,110,0.45)');
+      lamp.addColorStop(1, 'rgba(255,150,60,0)');
+      g.fillStyle = lamp; g.fillRect(x - 90, 20, 180, 180);
+    }
+    // 地面反光
+    const fl = g.createLinearGradient(0, 400, 0, 512);
+    fl.addColorStop(0, 'rgba(70,45,28,0)');
+    fl.addColorStop(1, 'rgba(70,45,28,0.35)');
+    g.fillStyle = fl; g.fillRect(0, 400, 1024, 112);
+    // 环境光只当"反射"用：整体压暗，避免 IBL 把房间漫反射抬成白天的亮度
+    g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(0, 0, 1024, 512);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    try {
+      const pm = new THREE.PMREMGenerator(renderer);
+      pm.compileEquirectangularShader();
+      scene.environment = pm.fromEquirectangular(tex).texture;
+      pm.dispose();
+    } catch (e) { /* 老显卡/老 three 没有 PMREM 就算了 */ }
+    tex.dispose();
+  }
 
   // ================================================================
   //  初始化
@@ -3139,6 +4552,12 @@
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(W, H, false);
     if ('outputEncoding' in renderer) renderer.outputEncoding = THREE.sRGBEncoding;
+    // HDR 管线：ACES 影调映射 + 程序化环境贴图（球/酒杯/钢琴漆面有反射）。
+    // 灯光/窗玻璃仍按原来的强度写，超过 1 的亮度由 tonemapping 压回屏幕范围。
+    if ('toneMapping' in renderer) {
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 0.92;
+    }
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -3146,6 +4565,7 @@
     // 远处墙/家具略略退进暗处，透视机下空间有纵深；俯视正交机距离约 1400，
     // 落在雾起点以内，台面完全不受影响。
     scene.fog = new THREE.Fog(0x0a0d11, 2600, 7600);
+    buildEnvironment();
 
     camOrtho = new THREE.OrthographicCamera(-W / 2, W / 2, H / 2, -H / 2, 1, 3000);
     camOrtho.position.set(0, 1400, 0);
@@ -3428,12 +4848,64 @@
     }
 
     const sp = Math.sin(c.pol), cp = Math.cos(c.pol);
+    // 竖屏全屏时侧向视野很窄，轨道机位额外拉远，保证整张台面在屏幕上半部
+    const orbitDist = c.dist * (portraitWide ? 1.55 : 1);
     camPersp.position.set(
-      c.tx + c.dist * sp * Math.cos(c.az),
-      c.ty + c.dist * cp,
-      c.tz + c.dist * sp * Math.sin(c.az)
+      c.tx + orbitDist * sp * Math.cos(c.az),
+      c.ty + orbitDist * cp,
+      c.tz + orbitDist * sp * Math.sin(c.az)
     );
+    clampCameraToRoom(camPersp);
     camPersp.lookAt(c.tx, c.ty, c.tz);
+  }
+
+  // 相机碰撞球：把机位关在房间内（墙、天花板、地板留出相机半径）。
+  // 轨道机拉远时以前会跑到墙外，从背面看墙体消失像"穿墙"；现在会在
+  // 墙前停住。第一人称同样套一层，避免贴墙时穿进去。
+  const CAM_RADIUS = 110;
+  const cafeColliders = [];             // 随机小圆桌的碰撞圆
+  function pushOutBox(p, x0, x1, z0, z1, pad) {
+    if (p.x <= x0 - pad || p.x >= x1 + pad || p.z <= z0 - pad || p.z >= z1 + pad) return;
+    const dx0 = p.x - (x0 - pad), dx1 = (x1 + pad) - p.x;
+    const dz0 = p.z - (z0 - pad), dz1 = (z1 + pad) - p.z;
+    const m = Math.min(dx0, dx1, dz0, dz1);
+    if (m === dx0) p.x = x0 - pad;
+    else if (m === dx1) p.x = x1 + pad;
+    else if (m === dz0) p.z = z0 - pad;
+    else p.z = z1 + pad;
+  }
+  function clampCameraToRoom(cam) {
+    if (!cam) return;
+    const p = cam.position;
+    if (!isFinite(p.x) || !isFinite(p.y) || !isFinite(p.z)) return;
+    p.x = Math.max(-WALL_HX + CAM_RADIUS, Math.min(WALL_HX - CAM_RADIUS, p.x));
+    p.z = Math.max(-2600 + CAM_RADIUS, Math.min(2600 - CAM_RADIUS, p.z));
+    // 天花板不封顶：轨道机/竖屏全屏本来就允许在屋顶上方俯拍
+    // （天花板是单面朝下的平面，从上面看不到），封顶会把竖屏构图压坏。
+    p.y = Math.max(FLOOR_Y + CAM_RADIUS * 0.7, Math.min(2600, p.y));
+    // 家具碰撞：吧台、钢琴、随机小圆桌（只在相机高度低于家具顶面时推开）
+    if (p.y < 470) {
+      pushOutBox(p, -1290, 1290, 1430, 1870, CAM_RADIUS * 0.75);
+      // 钢琴当成一个圆柱碰撞体（贴墙的盒子推不出去）
+      const pdx = p.x + 2900, pdz = p.z + 2140;
+      const pd = Math.hypot(pdx, pdz), pwant = 260 + CAM_RADIUS;
+      if (pd > 0.001 && pd < pwant) {
+        p.x = -2900 + pdx / pd * pwant;
+        p.z = -2140 + pdz / pd * pwant;
+      }
+      for (let i = 0; i < cafeColliders.length; i++) {
+        const c = cafeColliders[i];
+        const dx = p.x - c.x, dz = p.z - c.z;
+        const d = Math.hypot(dx, dz);
+        const want = c.r + CAM_RADIUS;
+        if (d > 0.001 && d < want) {
+          p.x = c.x + dx / d * want;
+          p.z = c.z + dz / d * want;
+        }
+      }
+      p.x = Math.max(-WALL_HX + CAM_RADIUS, Math.min(WALL_HX - CAM_RADIUS, p.x));
+      p.z = Math.max(-2600 + CAM_RADIUS, Math.min(2600 - CAM_RADIUS, p.z));
+    }
   }
 
   // 镜头每帧的调度：
@@ -3603,11 +5075,29 @@
     lastViewState = view.state;
   }
 
+  // 手机竖屏：控制区占了下半屏，把投影中心整体上移（等价于镜头下移），
+  // 并把 FOV 放宽一点，避免 3D Orbit / 第一人称的球台被按钮挡住。
+  function tunePortraitCamera(cam) {
+    if (!cam) return cam;
+    if (mobileWide && cam.aspect < 0.95) {
+      const fov = (cam === camFP) ? 64 : 78;
+      if (cam.fov !== fov) { cam.fov = fov; }
+      cam.updateProjectionMatrix();
+      // projectionMatrix[9] 是 NDC 的常量纵向偏移；正数把画面往上推。
+      cam.projectionMatrix.elements[9] -= (cam === camFP ? 0.65 : 0.38);
+      cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+    } else if (cam === camPersp && cam.fov !== 45) {
+      cam.fov = 45;
+      cam.updateProjectionMatrix();
+    }
+    return cam;
+  }
+
   // 返回本帧真正要渲染的相机：需要时把 base 透视机与第一视角机混合。
   function shotRenderCamera() {
-    if (fpOn && camFP) return camFP;
-    if (!perspCam) return camOrtho;
-    if (!camShot || !camBlend || shotCam.w <= 0.001) return camPersp;
+    if (fpOn && camFP) return tunePortraitCamera(camFP);
+    if (!perspCam) return tunePortraitCamera(camOrtho);
+    if (!camShot || !camBlend || shotCam.w <= 0.001) return tunePortraitCamera(camPersp);
 
     camShot.position.copy(shotCam.pos);
     camShot.lookAt(shotCam.look);
@@ -3618,7 +5108,7 @@
     camBlend.quaternion.copy(camPersp.quaternion).slerp(camShot.quaternion, k);
     camBlend.fov = camPersp.fov + (camShot.fov - camPersp.fov) * k;
     camBlend.updateProjectionMatrix();
-    return camBlend;
+    return tunePortraitCamera(camBlend);
   }
 
   // ================================================================
@@ -4269,6 +5759,7 @@
     if (roomRoot) roomRoot.visible = perspCam || mobileWide;
 
     updateAmbient(perfNow());
+    updateAtmosphere(perfNow());
 
     // 每帧只渲染一台相机：巡游/接管时是透视轨道机，其余永远是那台标定好的正交机
     lastRenderCamera = shotRenderCamera();
@@ -4310,6 +5801,7 @@
       fpTmp.set(px, 90, pz);                      // 眼高 1.10m（台面 0.864m 之上）
       if (fpSnap) { camFP.position.copy(fpTmp); fpSnap = false; }
       else camFP.position.lerp(fpTmp, prevAim ? (1 - Math.exp(-dt * 24)) : (1 - Math.exp(-dt * 5)));
+      clampCameraToRoom(camFP);
       camFP.lookAt(X(cb.x) + dx * 1200, 8, Z(cb.y) + dz * 1200);
       camFP.fov = 52;
       camFP.updateProjectionMatrix();
@@ -4327,6 +5819,7 @@
                 Math.sin(fpOrb.az) * ce * fpOrb.r);
       if (fpSnap) { camFP.position.copy(fpTmp); fpSnap = false; }
       else camFP.position.lerp(fpTmp, 1 - Math.exp(-dt * 3.6));
+      clampCameraToRoom(camFP);
       camFP.lookAt(0, 0, 0);
       camFP.fov = 50;
       camFP.updateProjectionMatrix();
@@ -4347,6 +5840,7 @@
       document.body.classList.contains('mobile-3d');
     if (!on) {
       mobileWide = false;
+      portraitWide = false;
       if (renderer && (canvasW !== W || canvasH !== H)) {
         renderer.setSize(W, H, false);
         canvasW = W; canvasH = H;
@@ -4383,6 +5877,7 @@
     if (camPersp) { camPersp.aspect = aspect; camPersp.updateProjectionMatrix(); }
     if (camFP) { camFP.aspect = aspect; camFP.updateProjectionMatrix(); }
     mobileWide = true;
+    portraitWide = rect.height > rect.width;
   }
 
   // 把台面坐标投影到画布像素坐标（给 2D 叠加的辅助线用）。
@@ -4403,9 +5898,13 @@
     setQuality: setQuality,
     quality: quality,
     projectTable: projectTable,
+    windowEvent: windowEvent,
     setFirstPerson: setFirstPerson,
     isFirstPerson: function () { return fpOn; },
     firstPersonOrbit: firstPersonOrbit,
+    firstPersonState: function () {
+      return { on: fpOn, aim: fpWasAim, az: fpOrb.az, elev: fpOrb.elev, r: fpOrb.r };
+    },
     firstPersonZoom: firstPersonZoom,
     firstPersonAzimuth: firstPersonAzimuth,
     firstPersonElevate: firstPersonElevate,
@@ -4420,6 +5919,7 @@
     orbitActive: orbitActive,
     pickTable: pickTable,
     pokeObject: pokeObject,
+    redealDecor: redealDecor,
     resetView: resetView,
     notifyActivity: notifyActivity,
     orbitDrag: orbitDrag,

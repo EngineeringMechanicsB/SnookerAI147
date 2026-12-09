@@ -35,6 +35,14 @@
       'ui.topView': 'Top View',
       'ui.fp': '1st Person',
       'ui.fpExit': 'Exit 1st',
+      'music.title': 'Music',
+      'music.subtitle': 'Choose a track — it starts immediately',
+      'music.live': 'Live jazz trio · procedural',
+      'music.close': 'Close',
+      'cal.title': 'Calendar',
+      'cal.close': 'Close',
+      'cal.today': 'Today',
+      'cal.clockHint': 'Wall clock · local time',
       'ui.saves': 'Saves',
       'ui.soundOn': 'Sound On',
       'ui.soundOff': 'Sound Off',
@@ -56,6 +64,8 @@
       'mobile.rotateDesc': 'Turn the phone sideways and go fullscreen — the table gets much bigger.',
       'mobile.gotIt': 'Got it',
       'mobile.fine': 'Fine',
+      'mobile.observeView': 'Observe view',
+      'mobile.shotView': 'Shot view',
       'mobile.hideUi': 'Hide UI (watch only)',
       'mobile.foot': 'Tap ☰ to reopen. Pinch with two fingers to zoom the table; drag to pan. Drag on the table to aim, tap to lock the aim, then press <b>Shoot</b>.',
       'plan.title': 'Shot planner',
@@ -186,6 +196,14 @@
       'ui.topView': '俯视图',
       'ui.fp': '第一人称',
       'ui.fpExit': '退出第一人称',
+      'music.title': '音乐',
+      'music.subtitle': '选择一首曲目，点击后立即播放',
+      'music.live': '实时爵士三重奏 · 程序生成',
+      'music.close': '关闭',
+      'cal.title': '日历',
+      'cal.close': '关闭',
+      'cal.today': '今天',
+      'cal.clockHint': '墙上挂钟 · 本机时间',
       'ui.saves': '存档',
       'ui.soundOn': '声音开',
       'ui.soundOff': '声音关',
@@ -207,6 +225,8 @@
       'mobile.rotateDesc': '把手机横过来并进全屏，球台会大很多。',
       'mobile.gotIt': '知道了',
       'mobile.fine': '微调',
+      'mobile.observeView': '观察视角',
+      'mobile.shotView': '击球视角',
       'mobile.hideUi': '隐藏界面（只看球台）',
       'mobile.foot': '点右上角 ☰ 再打开。双指缩放球台、拖动平移；单指在台面拖动瞄准，点一下锁定方向，再按 <b>击球</b>。',
       'plan.title': '三点规划',
@@ -333,6 +353,21 @@
       '在台面拖动瞄准 · 力度条设置力度 · 点 <em>击球</em>',
     'Aim locked · tap to move · ← → to fine-tune':
       '方向已锁定 · 点台面解除 · ← → 微调',
+    'Drag on the table or use the D-pad to aim · ↑/↓ sets power · tap <em>Shoot</em>':
+      '在台面拖动或用方向键瞄准 · ↑/↓ 调力度 · 点 <em>击球</em>',
+    'Use the D-pad ↑ / ↓ to set power, then tap <em>Shoot</em>':
+      '用方向键 ↑/↓ 调力度，然后点 <em>击球</em>',
+    'Drag to orbit · D-pad ←/→ orbit · ↑/↓ height · Shoot to play':
+      '拖动绕台 · 方向键 ←/→ 绕台 · ↑/↓ 升降 · 点击球',
+    'Move the cue ball with the D-pad or by dragging · tap Confirm when done':
+      '用方向键或拖动移动白球 · 放好后点确认',
+    'Drag or D-pad to aim · ↑/↓ power · Observe view in the menu · tap Shoot':
+      '拖动或方向键瞄准 · ↑/↓ 力度 · 菜单里切观察视角 · 点出杆',
+    'Observation view · D-pad ←/→ orbit · ↑/↓ height · tap Observe again to return':
+      '观察视角 · 方向键 ←/→ 绕台 · ↑/↓ 升降 · 再点观察返回',
+    'Shot view · D-pad ←/→ aim · ↑/↓ power':
+      '击球视角 · 方向键 ←/→ 瞄准 · ↑/↓ 力度',
+
     'Tap the table to lock the aim': '点一下台面锁定方向',
     'Set some power first': '先设置力度',
     'Drag the power bar, or press <em>&larr;</em> <em>&rarr;</em>':

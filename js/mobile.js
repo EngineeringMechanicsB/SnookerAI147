@@ -79,6 +79,17 @@
   });
   sheetBody.appendChild(hideBtn);
 
+  // 第一人称时：手机没有 V 键，抽屉里给一个观察视角切换
+  const observeBtn = document.createElement('button');
+  observeBtn.type = 'button';
+  observeBtn.id = 'mobileObserveBtn';
+  observeBtn.className = 'restart-btn mobile-observe-btn';
+  observeBtn.addEventListener('click', function () {
+    if (SNK.game && SNK.game.toggleFpObserve) SNK.game.toggleFpObserve();
+  });
+  viewSec.appendChild(observeBtn);
+
+
   function restore(item) {
     if (!item || !item.parent) return;
     if (item.next && item.next.parentNode === item.parent) {
@@ -478,6 +489,12 @@
     if (fineBtn) fineBtn.textContent = t('mobile.fine');
     if (fineBtn && SNK.game && SNK.game.isPrecise) setFineUI(SNK.game.isPrecise());
     if (hideBtn) hideBtn.textContent = t('mobile.hideUi');
+    if (observeBtn) {
+      const fp = !!(SNK.game && SNK.game.isFirstPerson && SNK.game.isFirstPerson());
+      observeBtn.style.display = fp ? '' : 'none';
+      observeBtn.textContent = t(SNK.game && SNK.game.isFpObserve && SNK.game.isFpObserve()
+        ? 'mobile.shotView' : 'mobile.observeView');
+    }
     refreshRotateTip();
   }
 

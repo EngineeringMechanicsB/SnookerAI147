@@ -2,6 +2,39 @@
 
 [English](CHANGELOG.md) | [简体中文](CHANGELOG.zh-CN.md)
 
+## 2026-12-09 — room, music and camera pass
+
+- Window rebuilt as a 2×2 frosted-glass mosaic: procedural day/night sky,
+  sun/moon/stars, trees, buildings, and slowly moving cars/people/birds.
+- Sun shafts now enter as four parallel prisms whose entrance matches each
+  window pane (previously an inverted cone). Direction, colour and brightness
+  follow the current time-of-day preset.
+- Curtains reshaped into a gathered hourglass with fold texture and a tieback;
+  added floating dust and coloured bokeh.
+- HDR pass: ACES filmic tone mapping, PMREM environment reflections on balls,
+  glass and piano lacquer, and above-1.0 emissive lamp bulbs.
+- Evening/night car headlights sweep through the window (white / yellow / pale
+  blue, left-to-right or right-to-left, slight steering); sirens alternate
+  red/blue. Spawned by the ambient car/siren audio events with a 26–60 s
+  cooldown.
+- The café area is re-dealt every frame: three tables, two or three chairs,
+  random orientations, a chance of a toppled chair, glass and bottle fill
+  levels, lit/unlit cigars with random burn length, ashtrays, fruit, pasta and
+  steak. Fallen bottles are empty. Table positions use zone sampling, spacing
+  and slot checks; the same circles feed camera collision.
+- New upright piano at real scale (1.5 × 1.2 × 0.6 m). Clicking it opens a
+  track-selection menu instead of blindly cycling.
+- 15 BGM tracks: 9 complete public-domain pieces (Für Elise, Moonlight Sonata,
+  Ode to Joy, Canon in D, Gymnopédie No.1, Chopin Op.9 No.2, Clair de Lune,
+  The Entertainer, The Blue Danube), 5 original lounge tracks and the
+  procedural jazz trio. One file per track in `js/music/`.
+- Wall calendar reads the browser date; clicking the calendar or clock opens a
+  local date/time panel. Leaderboard click behaviour unchanged.
+- Camera collision sphere: walls, bar, piano and café tables push the camera
+  out; the ceiling is intentionally left open for portrait full-screen framing.
+- README rewritten with current screenshots; added `docs/ai/` for AI agents and
+  maintainers.
+
 ## 2026-12-09
 
 - Mobile starts in 3D. Top view (2D/3D) renders the table only; `3D Orbit` and

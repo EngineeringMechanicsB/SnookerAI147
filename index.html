@@ -346,6 +346,31 @@
     </div>
   </div>
 
+  <!-- 点 3D 钢琴打开：选 BGM -->
+  <div class="summary-overlay song-overlay" id="songOverlay" hidden>
+    <div class="summary-card song-card">
+      <div class="summary-title" id="songTitle">Music</div>
+      <div class="song-sub" id="songSub">Choose a track</div>
+      <div class="song-list" id="songList"></div>
+      <div class="summary-actions">
+        <button class="restart-btn" id="songClose">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 点墙上挂历/挂钟打开：浏览器日期与时间 -->
+  <div class="summary-overlay calendar-overlay" id="calendarOverlay" hidden>
+    <div class="summary-card calendar-card">
+      <div class="summary-title" id="calTitle">Calendar</div>
+      <div class="cal-clock" id="calClock">--:--</div>
+      <div class="cal-sub" id="calSub"></div>
+      <div class="cal-grid" id="calGrid"></div>
+      <div class="summary-actions">
+        <button class="restart-btn" id="calClose">Close</button>
+      </div>
+    </div>
+  </div>
+
   <div class="tutorial-overlay" id="tutorialOverlay" hidden>
     <div class="tutorial-panel">
       <div class="tutorial-head">
@@ -426,6 +451,21 @@
 <script src="js/render.js"></script>
 <script src="vendor/three.min.js"></script>
 <script src="js/render3d.js"></script>
+<!-- BGM 曲目：一个文件一首，加载顺序即菜单顺序 -->
+<script src="js/music/nocturne.js"></script>
+<script src="js/music/waltz.js"></script>
+<script src="js/music/rain.js"></script>
+<script src="js/music/after-hours.js"></script>
+<script src="js/music/blue-hour.js"></script>
+<script src="js/music/blue-danube.js"></script>
+<script src="js/music/fur-elise.js"></script>
+<script src="js/music/ode.js"></script>
+<script src="js/music/canon.js"></script>
+<script src="js/music/gymnopedie.js"></script>
+<script src="js/music/chopin-nocturne.js"></script>
+<script src="js/music/clair-de-lune.js"></script>
+<script src="js/music/moonlight.js"></script>
+<script src="js/music/entertainer.js"></script>
 <script src="js/bgm.js"></script>
 <script src="js/celebration.js"></script>
 <script src="js/save.js"></script>
