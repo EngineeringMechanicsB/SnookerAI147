@@ -127,9 +127,7 @@ GIF 超过 4MB 就降宽度/颜色，不要把 6MB 的文件提交进仓库。
 ## 7. 备份与 Git
 
 - 没有版本控制的项目，改前复制到 `backup/<日期>-<主题>/`。
-- 当前工作目录可能**没有 `.git`**（曾有丢失）。发布前先 `git status`：
-  - 有仓库：按项目规范提交（中文/英文一致，`feat:`/`fix:`）。
-  - 没仓库：不要 `git init` 后强行覆盖历史；先问用户是否要重新接远端。
+- `.git` 已于 2026-12-09 从远端接回，远端 main 最新 `e8793ed`。发布前先 `git status`；`backup/`、`dist/`、`tmp/`、`index.original.html`、`screenshot.jpg` 已在 `.gitignore`。
 - 不自动 push，除非用户明确要求。
 
 ## 8. 文件大小 / 资源
