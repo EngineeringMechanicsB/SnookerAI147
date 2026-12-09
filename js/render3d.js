@@ -191,6 +191,7 @@
 
   // 轨迹条带（每次内容变化才重建几何体）
   const aimSlot = { mesh: null }, targetSlot = { mesh: null };
+  const fadeSlot = { mesh: null, key: '' }, fanSlot = { mesh: null, key: '' };
   const guideSlots = [];                 // 辅助线模式 3：其余会动的球（按球数复用）
   let aimKey = '', targetKey = '';
   const trailRibbons = [];
@@ -2806,6 +2807,149 @@
     slot.mesh.visible = true;
   }
 
+
+  // 渐变母球轨迹：UV + 一张横向 alpha 渐变纹理，沿长度淡出。
+  // 放在 y=0.55 的台面平面上，depthTest 会让球挡住线。
+  let fadeTex = null;
+  function ensureFadeTexture() {
+    if (fadeTex) return fadeTex;
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 1;
+    const g = c.getContext('2d');
+    const img = g.createImageData(256, 1);
+    for (let i = 0; i < 256; i++) {
+      const t = i / 255;
+      const a = Math.round(Math.pow(1 - t, 1.35) * 255);
+      img.data[i * 4] = 255;
+      img.data[i * 4 + 1] = 238;
+      img.data[i * 4 + 2] = 102;
+      img.data[i * 4 + 3] = a;
+    }
+    g.putImageData(img, 0, 0);
+    fadeTex = new THREE.CanvasTexture(c);
+    fadeTex.minFilter = THREE.LinearFilter;
+    fadeTex.magFilter = THREE.LinearFilter;
+    fadeTex.needsUpdate = true;
+    return fadeTex;
+  }
+
+  function fadeRibbonGeometry(points, maxLen, width, y) {
+    if (!points || points.length < 2) return null;
+    const clip = [points[0]];
+    let total = 0;
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i];
+      const d = Math.hypot(b.x - a.x, b.y - a.y);
+      if (total + d <= maxLen) { clip.push(b); total += d; }
+      else {
+        const t = (maxLen - total) / Math.max(0.0001, d);
+        clip.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+        break;
+      }
+    }
+    const n = clip.length;
+    if (n < 2) return null;
+    const hw = width / 2;
+    const pos = new Float32Array((n - 1) * 6 * 3);
+    const uv = new Float32Array((n - 1) * 6 * 2);
+    let k = 0, u = 0, run = 0;
+    for (let i = 0; i < n - 1; i++) {
+      const a = clip[i], b = clip[i + 1];
+      let dx = b.x - a.x, dz = b.y - a.y;
+      const len = Math.hypot(dx, dz) || 1;
+      const u0 = Math.min(1, run / maxLen);
+      run += len;
+      const u1 = Math.min(1, run / maxLen);
+      dx /= len; dz /= len;
+      const px = -dz * hw, pz = dx * hw;
+      const ax = X(a.x), az = Z(a.y), bx = X(b.x), bz = Z(b.y);
+      const verts = [
+        ax - px, y, az - pz,  ax + px, y, az + pz,  bx + px, y, bz + pz,
+        ax - px, y, az - pz,  bx + px, y, bz + pz,  bx - px, y, bz - pz,
+      ];
+      for (let j = 0; j < verts.length; j++) pos[k++] = verts[j];
+      const us = [u0, u0, u1, u0, u1, u1];
+      for (let j = 0; j < 6; j++) { uv[u++] = us[j]; uv[u++] = 0.5; }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    return geo;
+  }
+
+  function updateFadeRibbon(pv) {
+    if (!fadeSlot.mesh) {
+      fadeSlot.mesh = new THREE.Mesh(
+        new THREE.BufferGeometry(),
+        new THREE.MeshBasicMaterial({
+          map: ensureFadeTexture(), transparent: true, depthWrite: false,
+          side: THREE.DoubleSide,
+        })
+      );
+      fadeSlot.mesh.renderOrder = 5;
+      scene.add(fadeSlot.mesh);
+    }
+    const path = pv && pv.cuePath;
+    if (!path || path.length < 2) { fadeSlot.mesh.visible = false; fadeSlot.key = ''; return; }
+    let key = path.length + ':';
+    for (let i = 0; i < path.length; i += 6) {
+      key += Math.round(path[i].x) + ',' + Math.round(path[i].y) + ';';
+    }
+    if (key !== fadeSlot.key) {
+      fadeSlot.key = key;
+      const geo = fadeRibbonGeometry(path, C.CUE_GUIDE_MAX, 2.4, 0.55);
+      fadeSlot.mesh.geometry.dispose();
+      fadeSlot.mesh.geometry = geo || new THREE.BufferGeometry();
+      fadeSlot.mesh.visible = !!geo;
+    } else {
+      fadeSlot.mesh.visible = true;
+    }
+  }
+
+  // 首碰球方向扇形：台面上的平面多边形，球会遮住它。
+  function updateFan(pv) {
+    if (!fanSlot.mesh) {
+      fanSlot.mesh = new THREE.Mesh(
+        new THREE.BufferGeometry(),
+        new THREE.MeshBasicMaterial({
+          color: 0xffc450, transparent: true, opacity: 0.38,
+          depthWrite: false, side: THREE.DoubleSide,
+        })
+      );
+      fanSlot.mesh.renderOrder = 4;
+      scene.add(fanSlot.mesh);
+    }
+    const fc = pv && pv.firstContact;
+    const dir = pv && pv.firstContactDir;
+    if (!fc || !dir) { fanSlot.mesh.visible = false; fanSlot.key = ''; return; }
+    const ax = Number.isFinite(pv.firstContactX) ? pv.firstContactX : fc.x;
+    const ay = Number.isFinite(pv.firstContactY) ? pv.firstContactY : fc.y;
+    const speed = Number.isFinite(pv.firstContactSpeed) ? pv.firstContactSpeed : 6;
+    const k = Math.max(0, Math.min(1, speed / 18));
+    const half = (C.FAN_HALF_SLOW - (C.FAN_HALF_SLOW - C.FAN_HALF_FAST) * k) * Math.PI / 180;
+    const ang = Math.atan2(dir.y, dir.x);
+    const r = 150;
+    const key = Math.round(ax) + ',' + Math.round(ay) + ',' + Math.round(ang * 1000) + ',' + Math.round(half * 1000);
+    if (key !== fanSlot.key) {
+      fanSlot.key = key;
+      const N = 20;
+      const pos = new Float32Array(N * 3 * 3);
+      let p = 0;
+      for (let i = 0; i < N; i++) {
+        const a0 = ang - half + 2 * half * i / N;
+        const a1 = ang - half + 2 * half * (i + 1) / N;
+        pos[p++] = X(ax); pos[p++] = 0.52; pos[p++] = Z(ay);
+        pos[p++] = X(ax + Math.cos(a0) * r); pos[p++] = 0.52; pos[p++] = Z(ay + Math.sin(a0) * r);
+        pos[p++] = X(ax + Math.cos(a1) * r); pos[p++] = 0.52; pos[p++] = Z(ay + Math.sin(a1) * r);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      fanSlot.mesh.geometry.dispose();
+      fanSlot.mesh.geometry = geo;
+    }
+    fanSlot.mesh.visible = true;
+  }
+
   // 辅助线末端的进洞白点（第十轮）。和 2D 的 drawPotDot 完全同源：
   // 看 sim 结果里的 finalBalls[i].potted，不另做几何判断。
   // 池化：每个被画的球占一个槽，条带宽度略放大一点当点半径。
@@ -3879,7 +4023,17 @@
     const gmode = (view.guideMode === undefined || view.guideMode === null) ? 2 : view.guideMode;
     let guideUsed = 0;
     let dotUsed = 0;
-    if (pv && gmode > 0 && gmode !== 4 && pv.cuePath && pv.cuePath.length > 1) {
+    if (pv && gmode === 4) {
+      // 新辅助线：渐变轨迹 + 首碰扇形，全部画在台面平面（y≈0.5），
+      // 球体深度会自然遮住它们，像在台呢上画的线。
+      updateFadeRibbon(pv);
+      updateFan(pv);
+      if (aimSlot.mesh) aimSlot.mesh.visible = false;
+      if (targetSlot.mesh) targetSlot.mesh.visible = false;
+      ghostMesh.visible = false;
+      guideUsed = 0;
+      dotUsed = 0;
+    } else if (pv && gmode > 0 && pv.cuePath && pv.cuePath.length > 1) {
       const key = pv.cuePath.length + ':' +
         pv.cuePath[pv.cuePath.length - 1].x.toFixed(1) + ',' +
         pv.cuePath[pv.cuePath.length - 1].y.toFixed(1);
@@ -3935,6 +4089,11 @@
       if (aimSlot.mesh) aimSlot.mesh.visible = false;
       if (targetSlot.mesh) targetSlot.mesh.visible = false;
       ghostMesh.visible = false;
+    }
+    if (gmode !== 4 || !pv) {
+      if (fadeSlot.mesh) fadeSlot.mesh.visible = false;
+      if (fanSlot.mesh) fanSlot.mesh.visible = false;
+      fadeSlot.key = ''; fanSlot.key = '';
     }
     for (let j = guideUsed; j < guideSlots.length; j++) {
       if (guideSlots[j].mesh) guideSlots[j].mesh.visible = false;

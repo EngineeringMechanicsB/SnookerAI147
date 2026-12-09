@@ -20,7 +20,9 @@
   0.10° per 60 Hz step, normal from 0.05 to 0.25° (`F` toggles).
 - Cue-ball placement: first-person cursor follow inside the D, WASD/HJKL/
   arrows nudge, click/Space confirms; keyboard/D-pad suspends cursor follow
-  (mouse takes over again after 30 px); mobile shows a virtual D-pad while placing.
+  relative to the current view (mouse takes over again after 30 px); mobile
+  shows a virtual D-pad while placing. Guide lines/fan now render as table-plane
+  geometry under the balls.
 - First person: V toggles shot view and 1.80 m observation view; in observation
   horizontal keys orbit and vertical keys raise/lower the camera (top view at
   the top).

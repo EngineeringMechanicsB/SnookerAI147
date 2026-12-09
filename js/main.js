@@ -2648,13 +2648,6 @@
         firstContact: live.firstContactBall,
         onLabel: (G.state === 'over') ? null : R.ballOn(publicState(), G.balls).label,
       });
-      // 新辅助线（渐变 + 扇形）在 3D / 第一人称里作为 2D 叠加层画在输入画布上，
-      // 这样投影、渐隐和扇形都能复用同一套 2D 代码。
-      if (G.guideMode === 4 && pv3d && R3D.projectTable) {
-        RENDER.drawGuideProjected(ctx, pv3d, function (x, y) {
-          return R3D.projectTable(x, y, 0.8);
-        }, C.CUE_GUIDE_MAX);
-      }
       return;
     }
 
@@ -3622,17 +3615,17 @@
 
     // 摆白球：WASD/HJKL/方向键直接移动白球（F 慢速时步长更小）
     if (isPlacing) {
-      let dx = 0, dy = 0;
+      let up = 0, right = 0;
       const s = G.preciseMode ? 1 : 3;
-      if (keyUp) dy -= s;
-      if (keyDown) dy += s;
-      if (keyLeft) dx -= s;
-      if (keyRight) dx += s;
-      if (dx || dy) {
+      if (keyUp) up += 1;
+      if (keyDown) up -= 1;
+      if (keyLeft) right -= 1;
+      if (keyRight) right += 1;
+      if (up || right) {
         e.preventDefault();
         placingKeyboardMode = true;
         placingMouseAnchor = { x: placingLastClient.x, y: placingLastClient.y };
-        moveCueBallStep(dx, dy);
+        moveCueBallRelative(up, right, s);
         return;
       }
     }
@@ -3741,6 +3734,22 @@
   function moveCueBallStep(dx, dy) {
     if (!G.cueBall || G.state !== 'placing') return false;
     return placeCueBallAt(G.cueBall.x + dx, G.cueBall.y + dy);
+  }
+
+  // 方向键/D-pad 的“上下左右”永远按当前视角解释：
+  // 第一人称：上 = 镜头前方，右 = 镜头右手边；俯视：上 = 屏幕上方。
+  function moveCueBallRelative(up, right, step) {
+    if (!G.cueBall || G.state !== 'placing') return false;
+    let fx = 0, fy = -1, rx = 1, ry = 0;
+    if (G.fpView) {
+      const a = G.aimAngle || 0;
+      fx = Math.cos(a); fy = Math.sin(a);
+      rx = -fy; ry = fx;
+    }
+    const m = Math.hypot(up, right) || 1;
+    const dx = (fx * up + rx * right) / m * step;
+    const dy = (fy * up + ry * right) / m * step;
+    return moveCueBallStep(dx, dy);
   }
 
   function confirmPlacement() {
@@ -4716,6 +4725,7 @@
     is3d: function () { return use3d; },
     updatePowerDisplay: updatePowerDisplay,
     moveCueBallStep: moveCueBallStep,
+    moveCueBallRelative: moveCueBallRelative,
     suspendPlacementFollow: suspendPlacementFollow,
     confirmPlacement: confirmPlacement,
     spectate: spectate,

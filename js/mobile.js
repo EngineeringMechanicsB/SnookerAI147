@@ -193,12 +193,11 @@
     let holdTimer = null;
     let holdDir = null;
     const step = () => {
-      if (!holdDir || !SNK.game || !SNK.game.moveCueBallStep) return;
+      if (!holdDir || !SNK.game || !SNK.game.moveCueBallRelative) return;
       if (SNK.game.suspendPlacementFollow) SNK.game.suspendPlacementFollow();
-      const v = holdDir === 'up' ? { x: 0, y: -3 } :
-        holdDir === 'down' ? { x: 0, y: 3 } :
-        holdDir === 'left' ? { x: -3, y: 0 } : { x: 3, y: 0 };
-      SNK.game.moveCueBallStep(v.x, v.y);
+      const up = holdDir === 'up' ? 1 : (holdDir === 'down' ? -1 : 0);
+      const right = holdDir === 'right' ? 1 : (holdDir === 'left' ? -1 : 0);
+      SNK.game.moveCueBallRelative(up, right, 3);
     };
     const stop = () => {
       if (holdTimer) { clearInterval(holdTimer); holdTimer = null; }

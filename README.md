@@ -90,7 +90,7 @@ Mobile landscape demo:
 | Pause | `P` |
 | Hide / show UI (and browser fullscreen) | `Esc` |
 | First-person view | **1st Person** button; same WASD/HJKL/arrow mapping; `V` toggles shot ↔ observation view; `F` slow mode |
-| Place cue ball | In first person the cue ball follows the cursor, clamped to the D; WASD/HJKL/arrows take over and suspend cursor follow (mouse resumes after moving 30 px); click/Space confirms |
+| Place cue ball | In first person the cue ball follows the cursor, clamped to the D; WASD/HJKL/arrows move relative to the current view and suspend cursor follow (mouse resumes after moving 30 px); click/Space confirms |
 | Orbit in observation | `A`/`D`, `H`/`L`, or `←`/`→` orbit; `W`/`S`, `J`/`K`, or `↑`/`↓` raise/lower the view; drag also orbits |
 | Planner | **Planner** button |
 | Tutorial | **Tutorial** button |
