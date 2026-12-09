@@ -2,6 +2,23 @@
 
 [English](CHANGELOG.md) | [简体中文](CHANGELOG.zh-CN.md)
 
+## 2026-12-09
+
+- Mobile starts in 3D. Top view (2D/3D) renders the table only; `3D Orbit` and
+  first person fill the screen with the live room while the table keeps its size.
+  Translucent side rails show the live room in those modes.
+- Mobile left rail collapsed by default as one vertical column of round icon
+  buttons; expand it for round score badges, break/high and menu/fullscreen.
+- Mobile right rail: removed the vertical power slider; a virtual D-pad now
+  aims left/right and sets power up/down, with a centre `Fine` toggle.
+- First person observation: D-pad orbits and raises/lowers the camera.
+- Rest model rebuilt with a long tapered shaft, brass ferrule/butt and an
+  X-shaped brass cross-rest head.
+- Mobile rails use translucent frosted glass; the portrait hint is a two-second
+  "landscape recommended" toast; the aim-lock chip is hidden on mobile.
+- Cue stroke animation: 450 ms slow pull-back + 120 ms pause, then a
+  power-dependent forward stroke.
+
 ## 2026-12-08
 
 - Added a first-person view: eye 45 cm behind the cue ball at 1.10 m; pulls

@@ -61,6 +61,8 @@
   // 分成两台（而不是一台插值）的意义：透视相机在结构上不可能泄漏到手动模式里。
   let camOrtho = null, camPersp = null;
   let lastRenderCamera = null;       // 给 2D 叠加层做投影用
+  let canvasW = W, canvasH = H;
+  let mobileWide = false;             // 手机 3D：房间铺满全屏，台面保持大小
   // ---- 第一人称 ----
   let fpOn = false;                  // 用户显式切换的第一人称模式
   let fpWasAim = true;               // 上一帧是否在瞄准位（用于进入/退出环视的过渡）
@@ -2683,33 +2685,54 @@
     // 架杆：白球离身后库边太远时，在球杆下面支一个小桥。
     // 纯视觉，不参与物理；位置和朝向每帧由 render() 更新。
     cueRest = new THREE.Group();
-    const restWood = new THREE.MeshStandardMaterial({ color: 0x6b4428, roughness: 0.55 });
-    const restBrass = new THREE.MeshStandardMaterial({ color: 0x9a7a3a, roughness: 0.38, metalness: 0.6 });
-    const restLeg = new THREE.Mesh(new THREE.CylinderGeometry(3, 4, 7, 10), restWood);
-    restLeg.position.y = 3.5;
-    cueRest.add(restLeg);
-    const restBar = new THREE.Mesh(new THREE.BoxGeometry(14, 5, 34), restWood);
-    restBar.position.y = 7;
-    restBar.castShadow = true;
-    cueRest.add(restBar);
-    for (const rz of [-11, 11]) {
-      const prong = new THREE.Mesh(new THREE.BoxGeometry(5, 13, 5), restBrass);
-      prong.position.set(0, 16, rz);
-      prong.castShadow = true;
-      cueRest.add(prong);
-    }
-    // 架杆自己的长杆：从桥头往后伸，略微偏一个角度，看起来像另一根杆
-    const restShaft = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.8, 500, 10), restWood);
+    const restWood = new THREE.MeshStandardMaterial({ color: 0x6b4428, roughness: 0.48, metalness: 0.03 });
+    const restBrass = new THREE.MeshStandardMaterial({ color: 0xb08a45, roughness: 0.32, metalness: 0.65 });
+    // 真实架杆：约 145cm 的木杆 + 黄铜 X 形头（cross rest）。
+    // 场景比例 1px≈2.62mm，所以杆身约 510px，头部约 30px 宽。
+    const restShaft = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 3.2, 510, 16), restWood);
     restShaft.rotation.z = Math.PI / 2;
-    restShaft.rotation.y = 0.10;
-    restShaft.position.set(-250, 6, 19);
+    restShaft.position.set(-265, 6, 0);
     restShaft.castShadow = true;
     cueRest.add(restShaft);
-    const restButt = new THREE.Mesh(new THREE.CylinderGeometry(3.0, 2.8, 28, 10), restBrass);
+
+    const restButt = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.3, 18, 14), restBrass);
     restButt.rotation.z = Math.PI / 2;
-    restButt.rotation.y = 0.10;
-    restButt.position.set(-505, 6, 37);
+    restButt.position.set(-526, 6, 0);
+    restButt.castShadow = true;
     cueRest.add(restButt);
+
+    const restRing = new THREE.Mesh(new THREE.CylinderGeometry(3.35, 3.35, 5, 14), restBrass);
+    restRing.rotation.z = Math.PI / 2;
+    restRing.position.set(-487, 6, 0);
+    cueRest.add(restRing);
+
+    // 黄铜 X 头：两根交叉的扁杆，托住球杆。
+    const restCollar = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 3.6, 18, 14), restBrass);
+    restCollar.rotation.z = Math.PI / 2;
+    restCollar.position.set(-8, 8, 0);
+    restCollar.castShadow = true;
+    cueRest.add(restCollar);
+
+    for (const ang of [-0.52, 0.52]) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(6, 3.2, 34), restBrass);
+      bar.rotation.x = ang;
+      bar.position.set(0, 11, 0);
+      bar.castShadow = true;
+      cueRest.add(bar);
+      // X 头两端的黄铜小球
+      for (const sz of [-1, 1]) {
+        const tip = new THREE.Mesh(new THREE.SphereGeometry(2.2, 8, 6), restBrass);
+        tip.position.set(0, 11 + Math.sin(ang) * 15 * sz, Math.cos(ang) * 15 * sz);
+        cueRest.add(tip);
+      }
+    }
+
+    // 木托底，别让黄铜 X 头看起来悬在桌面
+    const restBase = new THREE.Mesh(new THREE.BoxGeometry(9, 4, 24), restWood);
+    restBase.position.set(-2, 4, 0);
+    restBase.castShadow = true;
+    cueRest.add(restBase);
+
     cueRest.visible = false;
     scene.add(cueRest);
   }
@@ -3915,6 +3938,7 @@
   }
 
   function render(view) {
+    applyMobileWide();
     if (!ready) return;
     const dt = frameDt();
     const balls = view.balls;
@@ -4242,7 +4266,7 @@
       if (dust) dust.visible = lampVisOn && qualityDust;
     }
     // 俯视正交：只画球桌/球/球杆，房间整组隐藏，省掉墙/家具的 draw call。
-    if (roomRoot) roomRoot.visible = perspCam;
+    if (roomRoot) roomRoot.visible = perspCam || mobileWide;
 
     updateAmbient(perfNow());
 
@@ -4314,6 +4338,51 @@
     fpWasAim = true;
     fpSnap = true;
     if (fpOn) perspCam = true;
+  }
+
+  // 手机 3D：把 canvas3d 铺满视口；相机放宽到能看到房间，但让台面
+  // 保持和 #gc 输入画布一样大。裁切由 CSS 处理。
+  function applyMobileWide() {
+    const on = document.documentElement.classList.contains('mobile') &&
+      document.body.classList.contains('mobile-3d');
+    if (!on) {
+      mobileWide = false;
+      if (renderer && (canvasW !== W || canvasH !== H)) {
+        renderer.setSize(W, H, false);
+        canvasW = W; canvasH = H;
+      }
+      if (camOrtho) {
+        camOrtho.left = -W / 2; camOrtho.right = W / 2;
+        camOrtho.top = H / 2; camOrtho.bottom = -H / 2;
+        camOrtho.updateProjectionMatrix();
+      }
+      return;
+    }
+    const cv = renderer.domElement;
+    const rect = cv.getBoundingClientRect();
+    const tableRect = (document.getElementById('gc') || cv).getBoundingClientRect();
+    if (rect.width < 20 || rect.height < 20 || tableRect.height < 30) return;
+    const aspect = rect.width / rect.height;
+    const bw = Math.round(H * aspect);
+    if (canvasW !== bw || canvasH !== H) {
+      renderer.setSize(bw, H, false);
+      canvasW = bw; canvasH = H;
+    }
+    const vext = H * (rect.height / tableRect.height);
+    const hext = vext * aspect;
+    // 输入画布（台面）不一定在屏幕正中：左右侧栏宽度不同。
+    // 把正交视锥中心偏到输入画布中心，3D 台面才会和触摸区域完全重合。
+    const tcx = tableRect.left + tableRect.width / 2;
+    const tcy = tableRect.top + tableRect.height / 2;
+    const offX = ((rect.width / 2 - tcx) / rect.width) * hext;
+    camOrtho.left = -hext / 2 + offX;
+    camOrtho.right = hext / 2 + offX;
+    camOrtho.top = (tcy / rect.height) * vext;
+    camOrtho.bottom = camOrtho.top - vext;
+    camOrtho.updateProjectionMatrix();
+    if (camPersp) { camPersp.aspect = aspect; camPersp.updateProjectionMatrix(); }
+    if (camFP) { camFP.aspect = aspect; camFP.updateProjectionMatrix(); }
+    mobileWide = true;
   }
 
   // 把台面坐标投影到画布像素坐标（给 2D 叠加的辅助线用）。

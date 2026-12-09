@@ -40,16 +40,18 @@
        透视自由镜头 + 暂停按钮 + 隐藏 UI。互相之间不干扰，
        所以"A 是我 / B 是 AI"和"A 是 AI / B 是我"都能打。 -->
   <div class="hud">
-    <div class="hud-player" id="p1Box">
-      <span class="hud-dot p1"></span>
-      <span class="hud-name" id="p1Name">Player 1</span>
-      <span class="hud-score" id="p1Score">0</span>
-    </div>
-    <span class="hud-sep">|</span>
-    <div class="hud-player" id="p2Box">
-      <span class="hud-dot p2"></span>
-      <span class="hud-name" id="p2Name">Player 2</span>
-      <span class="hud-score" id="p2Score">0</span>
+    <div class="hud-scores" id="hudScores">
+      <div class="hud-player" id="p1Box" title="Player 1">
+        <span class="hud-dot p1"></span>
+        <span class="hud-name" id="p1Name">Player 1</span>
+        <span class="hud-score" id="p1Score">0</span>
+      </div>
+      <span class="hud-sep">|</span>
+      <div class="hud-player" id="p2Box" title="Player 2">
+        <span class="hud-dot p2"></span>
+        <span class="hud-name" id="p2Name">Player 2</span>
+        <span class="hud-score" id="p2Score">0</span>
+      </div>
     </div>
     <div class="hud-break">
       <span><span id="breakWord">Break</span> <b id="breakLabel">0</b></span>
@@ -130,6 +132,8 @@
       <button class="mobile-quick-btn" id="mobileFullBtn" type="button"
               aria-label="Fullscreen" title="Fullscreen">&#9974;</button>
     </div>
+    <button class="hud-toggle-btn" id="hudToggleBtn" type="button"
+            aria-label="Toggle score panel" title="Toggle score panel">&#8249;</button>
   </div>
 
   <!-- 状态行：紧贴 HUD 下面，**台面之外**的一整行。
@@ -200,7 +204,7 @@
     <div class="mobile-dpad" id="mobileDpad" aria-label="Move cue ball">
       <button type="button" class="dpad-btn" data-dir="up" aria-label="Up">&#9650;</button>
       <button type="button" class="dpad-btn" data-dir="left" aria-label="Left">&#9664;</button>
-      <span class="dpad-center" aria-hidden="true"></span>
+      <button type="button" class="dpad-center dpad-fine" id="mobileFineBtn" aria-label="Fine tune" title="Fine tune">Fine</button>
       <button type="button" class="dpad-btn" data-dir="right" aria-label="Right">&#9654;</button>
       <button type="button" class="dpad-btn" data-dir="down" aria-label="Down">&#9660;</button>
     </div>
@@ -290,13 +294,9 @@
     </div>
   </div>
 
-  <!-- 竖屏首次进入的轻提示：不弹窗、不挡台面，点一下本次不再出现 -->
+  <!-- 竖屏轻提示：只出现两秒的短句，不挡台面 -->
   <div class="rotate-tip" id="rotateTip" hidden>
-    <div class="rt-text">
-      <span class="rt-title" id="rotateTipTitle">Landscape works better</span>
-      <span class="rt-desc" id="rotateTipDesc">Turn the phone sideways and go fullscreen — the table gets much bigger.</span>
-    </div>
-    <button class="rt-btn" id="rotateTipBtn" type="button">Got it</button>
+    <span class="rt-title" id="rotateTipTitle">推荐横屏游玩</span>
   </div>
 
   <!-- 球员对话气泡：位置固定在控制条上方，不参与布局，出现/消失不会让台面抖动 -->

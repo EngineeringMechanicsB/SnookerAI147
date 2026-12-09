@@ -39,10 +39,10 @@
   // 手机：启动时先不建 3D。整间台球厅的 WebGL 初始化 + 阴影贴图在手机上
   // 既慢又烫，而手机横屏默认就该用 2D 俯视打。用户真要看 3D 时，
   // toggle3d() 会按需 init（那条路本来就有）。
-  const mobileAtBoot = document.documentElement.classList.contains('mobile');
   // 布局可以在运行中切换，所以提示文案每次现查 class，不用启动时的快照。
   function mobileUI() { return document.documentElement.classList.contains('mobile'); }
-  if (!force2d && !mobileAtBoot && canvas3d && R3D && R3D.available()) {
+  // 手机也启动 3D：全屏房间背景需要真实 3D 场景；失败会自然回退 2D。
+  if (!force2d && canvas3d && R3D && R3D.available()) {
     try {
       R3D.init(canvas3d);
       use3d = true;
@@ -518,6 +518,33 @@
 
     dom.p1Name.textContent = seatName(G.players[0]);
     dom.p2Name.textContent = seatName(G.players[1]);
+
+    // 手机比分圆点：颜色 = 该座位接下来该打的球；分数写在圆点里。
+    // 斯诺克两边通常同色；8 球/9 球会按各自球组/最低号球取色。
+    const ballCss = (label) => {
+      if (label === 'solids') return '#d9b44a';
+      if (label === 'stripes') return '#4dabf7';
+      if (label === 'open table') return '#cfd8e3';
+      if (label === 'eight') return C.COL.eight;
+      if (label === '—' || !label) return '#555';
+      return C.COL[label] || '#777';
+    };
+    for (let p = 0; p < 2; p++) {
+      const box = p === 0 ? dom.p1Box : dom.p2Box;
+      const sel = p === 0 ? dom.p1Score : dom.p2Score;
+      if (!box) continue;
+      let label = '—';
+      try {
+        const st = publicState();
+        st.currentPlayer = p;
+        label = R.ballOn(st, G.balls).label;
+      } catch (e) { /* ignore */ }
+      box.style.setProperty('--ball-color', ballCss(label));
+      box.classList.toggle('ball-any', label === 'any');
+      const nm = seatName(G.players[p]);
+      box.title = nm + ' · ' + (p === 0 ? dom.p1Score : dom.p2Score).textContent + ' · ' + label;
+      box.setAttribute('aria-label', box.title);
+    }
 
     // 摆白球时，中央按钮从 Shoot 变成 Confirm，点击等同按空格确认
     if (dom.shootBtn) {
@@ -1586,8 +1613,10 @@
 
   // 出杆动画：先往后拉杆，再加速前送，杆头触球的那一瞬才真正 strike。
   // 这段时间状态是 'stroking'，所有瞄准/力度/再出杆输入都被状态机挡在外面。
-  const STROKE_PULL_MS = 180;
-  const STROKE_HIT_MS = 90;
+  const STROKE_PULL_MS = 450;   // 慢速回收
+  const STROKE_HOLD_MS = 120;   // 拉到位后停一下
+  const STROKE_HIT_MIN = 70;    // 满力前送最快
+  const STROKE_HIT_MAX = 140;   // 轻推最慢
 
   function shoot() {
     if (G.replayPromptOpen || G.plan) return;
@@ -1626,6 +1655,7 @@
       spinX: G.spinX, spinY: G.spinY,
       pitchDeg: G.pitchDeg,
       t: 0, pull: 0, fired: false,
+      hitMs: STROKE_HIT_MAX - (STROKE_HIT_MAX - STROKE_HIT_MIN) * C.clamp(G.power / C.MAX_POWER, 0, 1),
     };
     G.state = 'stroking';
     setAimLock(false, true);                    // 出杆后解锁：下一杆从"跟着鼠标"开始
@@ -1640,10 +1670,12 @@
     s.t += dtMs;
     if (s.t < STROKE_PULL_MS) {
       const u = s.t / STROKE_PULL_MS;
-      s.pull = 1 - (1 - u) * (1 - u);          // ease-out：先快后慢地拉到位
+      s.pull = u * u * (3 - 2 * u);            // smoothstep：缓慢回杆
+    } else if (s.t < STROKE_PULL_MS + STROKE_HOLD_MS) {
+      s.pull = 1;                              // 回到位停顿
     } else {
-      const u = Math.min(1, (s.t - STROKE_PULL_MS) / STROKE_HIT_MS);
-      s.pull = 1 - u * u;                      // ease-in：向前加速，触球时速度为最大
+      const u = Math.min(1, (s.t - STROKE_PULL_MS - STROKE_HOLD_MS) / (s.hitMs || 110));
+      s.pull = 1 - u * u;                      // 按力度加速前送
       if (u >= 1) strikeNow(s);
     }
   }
@@ -3576,6 +3608,7 @@
       G.preciseMode = !G.preciseMode;
       aimHoldT = 0;
       document.body.classList.toggle('precise-mode', G.preciseMode);
+      if (SNK.mobile && SNK.mobile.refreshText) SNK.mobile.refreshText();
       showMsg('Precision', G.preciseMode
         ? 'Slow mode · aim/power move in fine steps'
         : 'Normal speed', 2200);
@@ -3738,6 +3771,29 @@
 
   // 方向键/D-pad 的“上下左右”永远按当前视角解释：
   // 第一人称：上 = 镜头前方，右 = 镜头右手边；俯视：上 = 屏幕上方。
+  // 手机 D-pad 的单击即时反馈；按住时仍由 loop() 的虚拟键继续推进。
+  // 第一人称观察视角：手机 D-pad 也能绕台/升降
+  function fpPad(dir, step) {
+    if (!G.fpView || !R3D || fpAimActive()) return false;
+    if (dir === 'left' || dir === 'right') {
+      R3D.firstPersonAzimuth(dir === 'left' ? -(step || 0.05) : (step || 0.05));
+    } else if (dir === 'up') R3D.firstPersonElevate(step || 0.05);
+    else if (dir === 'down') R3D.firstPersonElevate(-(step || 0.05));
+    else return false;
+    return true;
+  }
+
+  function dpadNudge(dir) {
+    if (!humanTurn() || G.state !== 'aim' || G.fpObserve) return;
+    if (dir === 'left' || dir === 'right') {
+      nudgeAim(dir === 'left' ? -1 : 1, G.preciseMode ? C.AIM_STEP_SLOW : C.AIM_STEP_COARSE);
+    } else if (dir === 'up' || dir === 'down') {
+      const step = G.preciseMode ? 0.4 : 1.6;
+      G.power = C.clamp(G.power + (dir === 'up' ? step : -step), 0, C.MAX_POWER);
+      updatePowerDisplay();
+    }
+  }
+
   function moveCueBallRelative(up, right, step) {
     if (!G.cueBall || G.state !== 'placing') return false;
     let fx = 0, fy = -1, rx = 1, ry = 0;
@@ -3874,6 +3930,7 @@
     orbitView = false;
     document.body.classList.remove('orbit-view');
     refreshOrbitBtn();
+    refreshViewClass();
   }
 
   // ================================================================
@@ -4236,6 +4293,14 @@
     dom.fpBtn.textContent = fpBtnText();
   }
 
+  function refreshViewClass() {
+    // 全屏房间只在 3D Orbit / 第一人称里出现；顶视（3D/2D）仍然只渲染球台。
+    const wide = !!use3d &&
+      document.documentElement.classList.contains('mobile') &&
+      (orbitView || !!G.fpView);
+    document.body.classList.toggle('mobile-3d', wide);
+  }
+
   function setFirstPerson(on) {
     on = !!on;
     if (on) {
@@ -4248,6 +4313,7 @@
       G.fpView = true;
       G.fpObserve = false;
       R3D.setFirstPerson(true);
+      refreshViewClass();
       document.body.classList.add('fp-view');
       if (dom.fpBtn) dom.fpBtn.textContent = fpBtnText();
       showMsg('First person', G.state === 'placing'
@@ -4256,6 +4322,7 @@
     } else {
       G.fpView = false;
       if (R3D && R3D.setFirstPerson) R3D.setFirstPerson(false);
+      refreshViewClass();
       document.body.classList.remove('fp-view');
       if (R3D && R3D.resetView) R3D.resetView();
       if (dom.fpBtn) dom.fpBtn.textContent = fpBtnText();
@@ -4282,6 +4349,7 @@
     if (R3D && R3D.setOrbit) R3D.setOrbit(on);
     document.body.classList.toggle('orbit-view', on);
     if (dom.orbitBtn) dom.orbitBtn.textContent = orbitBtnText();
+    refreshViewClass();
     if (on) {
       // 轨道视角里没有"点台面锁定"这个动作（左键要留给镜头拖拽），
       // 所以进来先解锁，悬停即瞄准；出去后维持正常锁定逻辑。
@@ -4301,6 +4369,7 @@
     }
     use3d = !use3d;
     R3D.on = use3d;
+    refreshViewClass();
     canvas3d.style.display = use3d ? '' : 'none';
     if (use3d) refreshBoard3D(loadBoard());
     if (dom.viewBtn) dom.viewBtn.textContent = viewBtnText();
@@ -4723,9 +4792,20 @@
     setFirstPerson: setFirstPerson,
     isFirstPerson: function () { return !!G.fpView; },
     is3d: function () { return use3d; },
+    refreshViewClass: refreshViewClass,
     updatePowerDisplay: updatePowerDisplay,
     moveCueBallStep: moveCueBallStep,
     moveCueBallRelative: moveCueBallRelative,
+    dpadNudge: dpadNudge,
+    fpPad: fpPad,
+    setVirtualKey: function (key, down) { G.keysPressed[key] = !!down; },
+    togglePrecise: function () {
+      G.preciseMode = !G.preciseMode;
+      aimHoldT = 0;
+      document.body.classList.toggle('precise-mode', G.preciseMode);
+      return G.preciseMode;
+    },
+    isPrecise: function () { return !!G.preciseMode; },
     suspendPlacementFollow: suspendPlacementFollow,
     confirmPlacement: confirmPlacement,
     spectate: spectate,
@@ -4753,6 +4833,7 @@
   }
   refreshOrbitBtn();
   refreshFpBtn();
+  refreshViewClass();
   if (canvas3d && !use3d) canvas3d.style.display = 'none';
   if (dom.modeSelect) dom.modeSelect.value = G.gameMode;
 

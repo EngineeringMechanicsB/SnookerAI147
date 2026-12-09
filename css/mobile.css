@@ -66,7 +66,39 @@ html.mobile .canvas-fit { border-radius: 6px; will-change: transform; }
 html.mobile.fs-changing * { transition: none !important; animation: none !important; }
 html.mobile canvas#gc { cursor: default; }
 
-/* ---------- 比分栏：竖屏在台面下方，横屏在左侧栏 ---------- */
+/* 手机 3D：房间画布铺满全屏，台面输入画布仍保持居中大小。
+   canvas3d 用 fixed 逃出 .canvas-fit 的裁切，侧栏毛玻璃后就是真实房间。 */
+html.mobile body.mobile-3d .canvas-fit {
+  overflow: visible;
+  clip-path: none !important;
+  will-change: auto;
+  transform: none !important;
+}
+html.mobile body.mobile-3d canvas#gc3d {
+  position: fixed;
+  inset: 0;
+  left: 0; top: 0; right: 0; bottom: 0;
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  border-radius: 0 !important;
+  clip-path: none !important;
+  z-index: 0;
+}
+html.mobile body.mobile-3d canvas#gc { z-index: 1; }
+/* 3D Orbit / 第一人称：输入层也铺满全屏，拖动/瞄准不受中央台面矩形限制 */
+html.mobile body.mobile-3d canvas#gc {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  border-radius: 0 !important;
+  clip-path: none !important;
+}
+
+
+/* ---------- 比分栏：两个圆形积分点 ---------- */
 html.mobile .hud {
   position: relative;
   order: 2;
@@ -76,33 +108,58 @@ html.mobile .hud {
   flex-wrap: nowrap;
   align-items: center;
   justify-content: flex-start;
-  gap: 4px 8px;
+  gap: 6px;
   margin: 6px calc(env(safe-area-inset-right, 0px) + 8px)
           0 calc(env(safe-area-inset-left, 0px) + 8px);
-  padding: 4px 6px 4px 10px;
-  min-height: 36px;
-  background: rgba(9, 11, 19, 0.75);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: 999px;
-  overflow: hidden;
+  padding: 5px 7px;
+  min-height: 0;
+  background: rgba(10, 14, 22, 0.22);
+  -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  backdrop-filter: blur(16px) saturate(1.25);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 18px;
+  overflow: visible;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
 }
-html.mobile .hud-player { padding: 2px 6px; gap: 5px; min-width: 0; }
-html.mobile .hud-name {
-  font-size: 10px; max-width: 92px;
-  overflow: hidden; text-overflow: ellipsis;
+html.mobile .hud-scores { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+html.mobile .hud-player {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ball-color, #444);
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4), inset 0 2px 4px rgba(255, 255, 255, 0.18);
+  flex: 0 0 auto;
+  transition: box-shadow 0.2s;
 }
-html.mobile .hud-score { font-size: 15px; min-width: 22px; }
-html.mobile .hud-sep { font-size: 12px; }
+html.mobile .hud-player.active {
+  box-shadow: 0 0 0 2px #fff, 0 0 14px rgba(255, 255, 255, 0.35),
+              inset 0 2px 4px rgba(255, 255, 255, 0.18);
+}
+html.mobile .hud-player.ball-any {
+  background: conic-gradient(#ff4757, #ffd93d, #2ed573, #4dabf7, #ff6b9d, #ff4757);
+}
+html.mobile .hud-dot { display: none; }
+html.mobile .hud-name { display: none; }
+html.mobile .hud-score {
+  font-size: 15px;
+  font-weight: 700;
+  min-width: 0;
+  text-align: center;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+html.mobile .hud-sep { display: none; }
 html.mobile .hud-break { font-size: 8px; }
 html.mobile .hud-break b { font-size: 10px; }
-/* 「自由球 · 座位 1 · D 区内摆球」这种长句放顶栏会把名字挤没；
-   同一句话状态行本来就会显示，顶栏直接不要。 */
 html.mobile .hud-turn { display: none; }
 html.mobile .hud-more { display: none; }   /* 已搬进抽屉（js/mobile.js） */
 
-/* 抽屉 / 全屏按钮组 */
+/* 抽屉 / 全屏按钮：圆形，不再占一整条胶囊 */
 html.mobile .hud-btns {
   display: flex;
   align-items: center;
@@ -116,23 +173,40 @@ html.mobile .mobile-quick-btn {
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 38px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   padding: 0;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(255, 255, 255, 0.09);
   color: #fff;
   font-family: inherit;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1;
   cursor: pointer;
 }
 html.mobile .mobile-menu-btn:active,
 html.mobile .mobile-quick-btn:active { background: rgba(255, 217, 61, 0.22); color: #ffd93d; }
+html.mobile .hud-toggle-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.7);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
 html.mobile .mobile-layout-btn { display: none; }
 
 /* 瞄准锁定提示：浮在 HUD 下方，别把顶栏撑长 */
+html.mobile .aim-chip { display: none !important; }
 html.mobile .aim-chip {
   position: fixed;
   top: calc(env(safe-area-inset-top, 0px) + 44px);
@@ -212,7 +286,6 @@ html.mobile .status-line .plan-mini,
 html.mobile .status-line .tut-mini { height: 20px; }
 
 /* ---------- 控制区：竖屏在下半屏，横屏在右侧栏 ---------- */
-/* 加塞盘做大（96px），力度、出杆、微调同在一块面板里。 */
 html.mobile .control-bar {
   position: relative;
   order: 3;
@@ -225,27 +298,42 @@ html.mobile .control-bar {
   padding: 8px;
   display: grid;
   grid-template-columns: 158px minmax(0, 1fr);
+  grid-template-rows: auto auto;
   align-items: center;
   gap: 8px;
-  background: rgba(9, 11, 19, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: 14px;
+  background: rgba(10, 14, 22, 0.22);
+  -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  backdrop-filter: blur(16px) saturate(1.25);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 18px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
 }
 html.mobile .control-bar .bar-more { display: none; }  /* 已搬进抽屉 */
 
-/* ---------- 摆白球：虚拟方向键 ---------- */
-html.mobile .mobile-dpad { display: none; }
-html.mobile body.placing .mobile-dpad {
+html.mobile .spin-wrap { grid-column: 1; grid-row: 1; justify-content: center; gap: 0; }
+html.mobile .spin-info { display: none; }
+html.mobile #spinPad {
+  width: 150px;
+  height: 150px;
+  box-shadow: none;
+  touch-action: none;
+}
+
+/* ---------- 方向键：瞄准/力度/摆球共用 ---------- */
+html.mobile .mobile-dpad {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   grid-template-rows: repeat(3, 1fr);
   gap: 5px;
   width: 150px;
   height: 150px;
-  justify-self: center;
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: start;
   align-self: center;
 }
-html.mobile .dpad-btn {
+html.mobile .dpad-btn,
+html.mobile .dpad-fine {
   appearance: none;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 12px;
@@ -260,80 +348,60 @@ html.mobile .dpad-btn {
 html.mobile .dpad-btn:active { background: rgba(255, 217, 61, 0.22); color: #ffd93d; }
 html.mobile .dpad-btn[data-dir="up"] { grid-area: 1 / 2; }
 html.mobile .dpad-btn[data-dir="left"] { grid-area: 2 / 1; }
-html.mobile .dpad-center { grid-area: 2 / 2; border-radius: 50%; background: rgba(255,255,255,0.05); }
+html.mobile .dpad-center { grid-area: 2 / 2; border-radius: 50%; }
+html.mobile .dpad-fine {
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+html.mobile .dpad-fine.on {
+  background: rgba(255, 217, 61, 0.2);
+  border-color: rgba(255, 217, 61, 0.55);
+  color: #ffd93d;
+}
 html.mobile .dpad-btn[data-dir="right"] { grid-area: 2 / 3; }
 html.mobile .dpad-btn[data-dir="down"] { grid-area: 3 / 2; }
-/* 摆球时加塞/力度无关，把位置让给方向键；Confirm 仍留在出杆按钮里 */
+
+/* 摆球时收起加塞；方向键换到左列，Confirm 仍在底部 */
 html.mobile body.placing .spin-wrap { display: none; }
-html.mobile body.placing .power-track,
-html.mobile body.placing .power-value,
-html.mobile body.placing .nudge-group { display: none; }
-html.mobile body.placing .power-wrap { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
-html.mobile body.placing .shoot-btn { grid-column: 1 / -1; grid-row: 1; }
+html.mobile body.placing .mobile-dpad { grid-column: 1; grid-row: 1; justify-self: center; }
 
-
-html.mobile .spin-wrap { flex: 0 0 auto; gap: 0; justify-content: center; }
-html.mobile .spin-info { display: none; }
-html.mobile #spinPad {
-  width: 150px;
-  height: 150px;
-  box-shadow: none;
-  touch-action: none;
-}
-
+/* ---------- 力度：不再用滑块，D-pad 上下键调节 ---------- */
 html.mobile .power-wrap {
   width: 100%;
   min-width: 0;
   max-width: none;
   padding: 0;
-  gap: 6px 8px;
+  gap: 5px;
   border: 0;
   background: transparent;
-  display: grid;
-  /* 竖条：左列是力度条，右列上方显示百分比、下方是微调；出杆占一整行 */
-  grid-template-columns: 52px minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  align-items: center;
-}
-html.mobile .power-wrap.show { border: 0; background: transparent; }
-html.mobile .power-track {
-  grid-column: 1;
-  grid-row: 1;
-  width: 46px;
-  height: 120px;
-  min-width: 0;
-  justify-self: center;
-  align-self: stretch;
-}
-html.mobile .power-fill {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  width: 100%;
-  height: 0;
-  border-radius: var(--r-pill);
-  background: linear-gradient(0deg, #ff4757, #ff9f43 35%, #ffd93d 60%, #2ed573);
-  transition: height 0.04s linear;
-}
-html.mobile .power-knob {
-  width: 24px; height: 24px;
-  left: 50%; bottom: -12px; top: auto;
-  margin-top: 0;
-  transform: translateX(-50%);
-}
-html.mobile .power-value { grid-column: 2; grid-row: 1; align-self: start; min-width: 0; font-size: 12px; text-align: left; }
-html.mobile .nudge-group { grid-column: 2; grid-row: 1; align-self: end; display: flex; gap: 5px; justify-content: flex-start; }
-html.mobile .nudge-btn { width: 36px; height: 36px; font-size: 15px; }
-html.mobile .aim-readout { display: none; }
-html.mobile .shoot-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   grid-column: 1 / -1;
   grid-row: 2;
+}
+html.mobile .power-wrap.show { border: 0; background: transparent; }
+html.mobile .power-track,
+html.mobile .nudge-group,
+html.mobile .aim-readout,
+html.mobile .power-label { display: none; }
+html.mobile .power-value {
+  min-width: 0;
+  text-align: center;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.6);
+}
+html.mobile .shoot-btn {
   width: 100%;
   height: 44px;
   padding: 0 14px;
   font-size: 13.5px;
 }
-html.mobile .power-label { display: none; }
+html.mobile body.placing .power-value { display: none; }
 
 /* ================================================================
    横屏：左右侧栏
@@ -341,88 +409,122 @@ html.mobile .power-label { display: none; }
    右栏 = 加塞 / 力度 / 微调 / 出杆
    中间留给球台，三块互不遮挡。
    ================================================================ */
+@media (orientation: portrait) {
+  html.mobile .hud-toggle-btn { display: none; }
+}
+
 @media (orientation: landscape) {
-  html.mobile { --side-w: clamp(160px, 20vw, 200px); }
+  html.mobile {
+    --side-l: 118px;
+    --side-r: clamp(160px, 20vw, 200px);
+  }
 
   html.mobile .stage {
     position: fixed;
     top: calc(env(safe-area-inset-top, 0px) + 6px);
     bottom: calc(env(safe-area-inset-bottom, 0px) + 6px);
-    left: calc(env(safe-area-inset-left, 0px) + var(--side-w) + 10px);
-    right: calc(env(safe-area-inset-right, 0px) + var(--side-w) + 10px);
+    left: calc(env(safe-area-inset-left, 0px) + var(--side-l) + 10px);
+    right: calc(env(safe-area-inset-right, 0px) + var(--side-r) + 10px);
     width: auto;
     height: auto;
     padding: 0;
     align-items: center;
   }
 
+  /* 左栏：默认只露两个比分圆点 + 收起按钮 */
   html.mobile .hud {
     position: fixed;
     top: calc(env(safe-area-inset-top, 0px) + 6px);
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 6px);
+    bottom: auto;
     left: calc(env(safe-area-inset-left, 0px) + 6px);
-    width: var(--side-w);
+    width: var(--side-l);
+    height: auto;
     margin: 0;
     flex-direction: column;
-    align-items: stretch;
+    align-items: flex-start;
     justify-content: flex-start;
-    gap: 8px;
-    padding: 9px 8px;
-    border-radius: 14px;
+    gap: 7px;
+    padding: 8px 7px;
+    border-radius: 18px;
     overflow: visible;
   }
-  html.mobile .hud-player { flex-wrap: wrap; row-gap: 0; justify-content: flex-start; }
-  html.mobile .hud-score { margin-left: auto; }
-  html.mobile .hud-name {
-    order: 3;
-    flex: 1 1 100%;
-    max-width: none;
-    font-size: 10px;
-    line-height: 1.2;
+  html.mobile .hud-scores { width: 100%; justify-content: space-between; }
+  html.mobile .hud-break { align-items: flex-start; font-size: 8.5px; }
+  /* 按钮竖排一列，宽度始终只占一列 */
+  html.mobile .hud-btns {
+    width: 100%;
+    margin-left: 0;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
   }
-  html.mobile .hud-sep { display: none; }
-  html.mobile .hud-break { align-items: flex-start; font-size: 9px; }
-  html.mobile .hud-btns { width: 100%; margin-left: 0; flex-direction: column; gap: 6px; }
   html.mobile .mobile-menu-btn,
-  html.mobile .mobile-quick-btn { width: 100%; height: 36px; }
+  html.mobile .mobile-quick-btn { width: 36px; height: 36px; }
+  html.mobile .hud-toggle-btn { display: flex; margin: 0 auto; }
 
+  /* 收起：整条只留最左侧一列圆形按钮 */
+  html.mobile body.side-collapsed .hud {
+    width: 46px;
+    padding: 5px;
+    align-items: center;
+  }
+  html.mobile body.side-collapsed .hud-scores,
+  html.mobile body.side-collapsed .hud-break { display: none; }
+  html.mobile body.side-collapsed .hud-btns { display: flex; }
+  html.mobile body.side-collapsed .hud-toggle-btn { transform: rotate(180deg); }
+
+  /* 右栏：加塞 + 方向键 + 出杆；不再有力度滑块 */
   html.mobile .control-bar {
     position: fixed;
     top: calc(env(safe-area-inset-top, 0px) + 6px);
     bottom: calc(env(safe-area-inset-bottom, 0px) + 6px);
     right: calc(env(safe-area-inset-right, 0px) + 6px);
-    width: var(--side-w);
+    width: var(--side-r);
     height: auto;
     margin: 0;
-    padding: 9px 7px;
+    padding: 4px;
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 8px;
-    border-radius: 14px;
+    gap: 4px;
+    border-radius: 18px;
   }
-  html.mobile .spin-wrap { width: 100%; }
-  html.mobile #spinPad { width: calc(var(--side-w) - 22px); height: calc(var(--side-w) - 22px); margin: 0 auto; }
+  html.mobile .spin-wrap { width: 100%; grid-column: auto; grid-row: auto; }
+  html.mobile #spinPad {
+    width: calc(var(--side-r) - 26px);
+    height: calc(var(--side-r) - 26px);
+    margin: 0 auto;
+  }
+  html.mobile .mobile-dpad {
+    width: 132px;
+    height: 132px;
+    grid-column: auto;
+    grid-row: auto;
+    justify-self: center;
+    align-self: center;
+  }
   html.mobile .power-wrap {
+    grid-column: auto;
+    grid-row: auto;
     width: 100%;
-    display: grid;
-    grid-template-columns: 48px minmax(0, 1fr);
-    grid-template-rows: auto auto;
-    gap: 6px 6px;
     flex: 0 0 auto;
+    gap: 2px;
   }
-  html.mobile .power-track { width: 42px; height: 116px; }
-  html.mobile .power-value { text-align: left; }
-  html.mobile .nudge-group { justify-content: flex-start; gap: 4px; }
-  html.mobile .nudge-btn { width: 34px; height: 34px; }
-  html.mobile .shoot-btn { width: 100%; height: 44px; padding: 0; }
+  html.mobile .power-value { font-size: 10px; line-height: 1.1; }
+  html.mobile .shoot-btn { width: 100%; height: 40px; padding: 0; }
+  html.mobile body.placing .mobile-dpad {
+    grid-column: auto;
+    grid-row: auto;
+    justify-self: center;
+  }
 }
 
-/* 窄横屏：侧栏收窄，台面优先 */
+/* 窄横屏：左栏只放圆点，右栏优先保留 */
 @media (orientation: landscape) and (max-width: 760px) {
-  html.mobile { --side-w: 140px; }
-  html.mobile #spinPad { width: 138px; height: 138px; }
-  html.mobile body.placing .mobile-dpad { width: 126px; height: 126px; }
+  html.mobile { --side-l: 112px; --side-r: 140px; }
+  html.mobile .hud-player { width: 40px; height: 40px; }
+  html.mobile #spinPad { width: 118px; height: 118px; }
+  html.mobile .mobile-dpad { width: 120px; height: 120px; }
 }
 
 /* 对话气泡在手机上会压住底部控件，直接不做 */
@@ -595,50 +697,35 @@ html.mobile body.mobile-menu-open .control-bar { opacity: 0; pointer-events: non
 /* ---------- 竖屏轻提示 ---------- */
 html.mobile .rotate-tip {
   position: fixed;
-  top: calc(env(safe-area-inset-top, 0px) + 46px);
+  top: 50%;
   left: 50%;
-  transform: translateX(-50%);
+  transform: translate(-50%, -50%);
   z-index: 44;
   display: flex;
   align-items: center;
-  gap: 10px;
-  width: min(360px, calc(100vw - 20px));
-  padding: 8px 10px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 217, 61, 0.24);
-  background: linear-gradient(180deg, rgba(32, 30, 20, 0.94), rgba(18, 17, 12, 0.94));
+  justify-content: center;
+  padding: 9px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(10, 14, 22, 0.55);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  color: #f3e6bf;
+  font-size: 13px;
+  letter-spacing: 1px;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
 }
 html.mobile .rotate-tip[hidden] { display: none; }
-html.mobile .rotate-tip .rt-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-html.mobile .rotate-tip .rt-title { font-size: 12.5px; font-weight: 600; color: #f3e6bf; }
-html.mobile .rotate-tip .rt-desc { font-size: 10.5px; line-height: 1.35; color: rgba(255, 255, 255, 0.5); }
-html.mobile .rotate-tip .rt-btn {
-  flex: 0 0 auto;
-  min-height: 34px;
-  padding: 0 12px;
-  border-radius: 9px;
-  border: 1px solid rgba(255, 217, 61, 0.35);
-  background: rgba(255, 217, 61, 0.15);
-  color: #ffd93d;
-  font-family: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
+html.mobile .rotate-tip .rt-title { font-size: 13px; font-weight: 600; }
+
 /* 很窄的竖屏：比分栏优先保住名字/分数/两个按钮，单杆栏先让位 */
 @media (orientation: portrait) and (max-width: 420px) {
   html.mobile .hud-break { display: none; }
   html.mobile .hud-name { max-width: 72px; }
 }
 
-/* 竖屏才提示横屏；横过来自己消失。
-   竖屏放在下半屏（控制区上方），不压球台。 */
-@media (orientation: portrait) {
-  html.mobile .rotate-tip {
-    top: auto;
-    bottom: calc(258px + env(safe-area-inset-bottom, 0px));
-  }
-}
 @media (orientation: landscape) {
   html.mobile .rotate-tip { display: none !important; }
 }

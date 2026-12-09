@@ -111,6 +111,8 @@
     if (isMobile()) return;
     html.classList.add('mobile');
     applyMobileDOM(true);
+    setSideCollapsed(true);
+    if (SNK.game && SNK.game.refreshViewClass) SNK.game.refreshViewClass();
     resetZoom();
     if (SNK.game && SNK.game.updatePowerDisplay) SNK.game.updatePowerDisplay();
     refreshText();
@@ -122,6 +124,8 @@
     closeMenu();
     applyMobileDOM(false);
     html.classList.remove('mobile');
+    document.body.classList.remove('side-collapsed');
+    if (SNK.game && SNK.game.refreshViewClass) SNK.game.refreshViewClass();
     resetZoom();
     if (SNK.game && SNK.game.updatePowerDisplay) SNK.game.updatePowerDisplay();
     refreshText();
@@ -186,21 +190,67 @@
   });
 
   // ================================================================
+  //  3a. 左侧比分栏收起 / 展开
+  // ================================================================
+  const hudToggle = $('hudToggleBtn');
+  function setSideCollapsed(on) {
+    document.body.classList.toggle('side-collapsed', !!on);
+    if (hudToggle) hudToggle.setAttribute('aria-expanded', String(!on));
+  }
+  if (hudToggle) {
+    hudToggle.addEventListener('click', function (e) {
+      e.stopPropagation();
+      setSideCollapsed(!document.body.classList.contains('side-collapsed'));
+    });
+    // 收起状态下，点整块比分面板也能展开
+    const hudEl = document.querySelector('.hud');
+    if (hudEl) hudEl.addEventListener('click', function (e) {
+      if (e.target && e.target.closest && e.target.closest('button')) return;
+      if (document.body.classList.contains('side-collapsed')) setSideCollapsed(false);
+    });
+  }
+  if (isMobile()) setSideCollapsed(true);
+
+  // ================================================================
   //  3b. 手机摆白球虚拟方向键
   // ================================================================
   const dpad = $('mobileDpad');
+  const fineBtn = $('mobileFineBtn');
+  const dpadKey = { up: 'w', down: 's', left: 'a', right: 'd' };
+  function setFineUI(on) {
+    if (fineBtn) fineBtn.classList.toggle('on', !!on);
+  }
+  if (fineBtn) {
+    fineBtn.addEventListener('click', function (e) {
+      e.preventDefault();
+      if (SNK.game && SNK.game.togglePrecise) setFineUI(SNK.game.togglePrecise());
+    });
+  }
   if (dpad) {
     let holdTimer = null;
     let holdDir = null;
-    const step = () => {
-      if (!holdDir || !SNK.game || !SNK.game.moveCueBallRelative) return;
-      if (SNK.game.suspendPlacementFollow) SNK.game.suspendPlacementFollow();
-      const up = holdDir === 'up' ? 1 : (holdDir === 'down' ? -1 : 0);
-      const right = holdDir === 'right' ? 1 : (holdDir === 'left' ? -1 : 0);
-      SNK.game.moveCueBallRelative(up, right, 3);
+    const isPlacing = () => SNK.game && SNK.game.G && SNK.game.G.state === 'placing';
+    const step = (initial) => {
+      if (!holdDir || !SNK.game) return;
+      if (isPlacing()) {
+        if (SNK.game.suspendPlacementFollow) SNK.game.suspendPlacementFollow();
+        const up = holdDir === 'up' ? 1 : (holdDir === 'down' ? -1 : 0);
+        const right = holdDir === 'right' ? 1 : (holdDir === 'left' ? -1 : 0);
+        SNK.game.moveCueBallRelative(up, right,
+          SNK.game.isPrecise && SNK.game.isPrecise() ? 1 : 3);
+      } else if (SNK.game.fpPad && SNK.game.fpPad(holdDir, initial ? 0.02 : 0.05)) {
+        // 第一人称观察视角：绕台 / 升降
+      } else if (initial && SNK.game.setVirtualKey) {
+        // 正常击球：上下=力度，左右=方向；单击立刻走一步，按住交给主循环
+        if (SNK.game.dpadNudge) SNK.game.dpadNudge(holdDir);
+        SNK.game.setVirtualKey(dpadKey[holdDir], true);
+      }
     };
     const stop = () => {
       if (holdTimer) { clearInterval(holdTimer); holdTimer = null; }
+      if (holdDir && SNK.game && SNK.game.setVirtualKey) {
+        SNK.game.setVirtualKey(dpadKey[holdDir], false);
+      }
       holdDir = null;
     };
     for (const b of dpad.querySelectorAll('.dpad-btn')) {
@@ -208,8 +258,9 @@
         e.preventDefault();
         stop();
         holdDir = b.dataset.dir;
-        step();
-        holdTimer = setInterval(step, 75);
+        step(true);
+        // 摆球需要连续位移；瞄准/力度由主循环按按住状态推进
+        holdTimer = setInterval(function () { step(false); }, 75);
         try { b.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
       });
       b.addEventListener('pointerup', stop);
@@ -256,22 +307,29 @@
   document.addEventListener('fullscreenchange', onFullscreenChange);
   document.addEventListener('webkitfullscreenchange', onFullscreenChange);
 
-  // 竖屏提示：只在本次页面打开期间记住“已关掉”，不读也不写任何存储。
-  let tipDismissed = false;
+  // 竖屏提示：只出现两秒的短句，不读取也不写存储。
+  let tipShown = false;
+  let tipTimer = null;
   function refreshRotateTip() {
     if (!rotateTip) return;
     const portrait = window.matchMedia && matchMedia('(orientation: portrait)').matches;
-    const narrow = window.innerWidth <= 1000;
-    rotateTip.hidden = !(isMobile() && portrait && narrow && !tipDismissed);
+    if (!isMobile() || !portrait) { rotateTip.hidden = true; return; }
+    if (tipShown) return;
+    tipShown = true;
+    rotateTip.hidden = false;
+    if (tipTimer) clearTimeout(tipTimer);
+    tipTimer = setTimeout(function () {
+      tipTimer = null;
+      rotateTip.hidden = true;
+    }, 2000);
   }
-  const tipBtn = $('rotateTipBtn');
-  if (tipBtn) {
-    tipBtn.addEventListener('click', function () {
-      tipDismissed = true;
+  window.addEventListener('resize', function () {
+    if (!window.matchMedia || !matchMedia('(orientation: portrait)').matches) {
       if (rotateTip) rotateTip.hidden = true;
-    });
-  }
-  window.addEventListener('resize', refreshRotateTip);
+    } else {
+      refreshRotateTip();
+    }
+  });
   window.addEventListener('orientationchange', () => setTimeout(refreshRotateTip, 120));
 
   // ================================================================
@@ -414,10 +472,11 @@
     applyZoom();
     if (foot) foot.innerHTML = t('mobile.foot');
     syncZoomState();
-    const rt = $('rotateTipTitle'), rd = $('rotateTipDesc');
+    const rt = $('rotateTipTitle');
     if (rt) rt.textContent = t('mobile.rotateTitle');
-    if (rd) rd.textContent = t('mobile.rotateDesc');
-    if (tipBtn) tipBtn.textContent = t('mobile.gotIt');
+    if (hudToggle) hudToggle.setAttribute('aria-expanded', String(!document.body.classList.contains('side-collapsed')));
+    if (fineBtn) fineBtn.textContent = t('mobile.fine');
+    if (fineBtn && SNK.game && SNK.game.isPrecise) setFineUI(SNK.game.isPrecise());
     if (hideBtn) hideBtn.textContent = t('mobile.hideUi');
     refreshRotateTip();
   }

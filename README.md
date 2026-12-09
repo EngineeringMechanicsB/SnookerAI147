@@ -20,6 +20,10 @@ mobile share the same page; the layout can be switched from the UI at any time.
 |---|---|
 | ![Mobile landscape](docs/screenshots/mobile-landscape.png) | ![Mobile portrait](docs/screenshots/mobile-portrait.png) |
 
+3D orbit, no UI:
+
+![3D orbit](docs/screenshots/3d-orbit-demo.gif)
+
 Mobile landscape demo:
 
 ![Mobile gameplay](docs/screenshots/mobile-demo.gif)
@@ -57,6 +61,7 @@ Mobile landscape demo:
 - **Fade + fan aiming guide** (default) — the cue-ball path fades out after at
   most 2.8 m; the first contacted ball shows a direction fan whose width narrows
   as the ball's resulting speed increases. The older guide modes remain available.
+- **Shot animation** — the cue pulls back slowly (450 ms), pauses, then drives forward at a speed based on power.
 - **Procedural audio** — jazz BGM, cue/ball/cushion/pocket sounds and room
   ambience are synthesised with Web Audio. No audio files are shipped.
 - **Graphics quality** — Auto/Low/Medium/High; Auto picks a preset from CPU and
@@ -98,12 +103,19 @@ Mobile landscape demo:
 
 ## Mobile layout
 
-- **Landscape** — the table owns the centre. The left rail holds scores, break,
-  menu and fullscreen; the right rail holds a large spin pad (147 px on an
-  844 px viewport), a vertical power bar, aim nudge and **Shoot**. Nothing
-  overlaps the table except short status messages.
-- **Portrait** — the table sits in the upper half; scores, menu, fullscreen,
-  spin pad (150 px), vertical power and shoot are all in the lower half.
+- **Landscape** — top view (2D or 3D) renders the table only, as before. In
+  `3D Orbit` or first person the live room fills the whole screen while the table
+  keeps its size and stays centred. The left rail starts as a single vertical column of round
+  icon buttons (menu / fullscreen / expand). Expand it for the two round score
+  badges (colour = ball on, number = score), break/high and the same buttons.
+  The right rail keeps its full size: large spin pad, virtual D-pad and Shoot.
+  D-pad left/right aims, up/down sets power, and the centre `Fine` button
+  toggles fine mode; the old power slider is gone. Both rails are translucent
+  frosted glass over the live room.
+- **Portrait** — the table sits in the upper half; round score badges, menu,
+  fullscreen, spin pad (150 px), the same D-pad and Shoot are in the lower half.
+- A short "landscape recommended" toast appears for two seconds in portrait;
+  the aim-lock chip is hidden on mobile.
 - **Aim** — drag on the table to aim, release to lock. Tapping while locked
   unlocks. Dragging while locked adjusts and re-locks in one gesture.
 - **Pinch zoom** — two-finger zoom/pan, 2D top view only (disabled in 3D,
@@ -118,9 +130,10 @@ Mobile controls:
 |---|---|
 | Aim | Drag on the table |
 | Lock / unlock | Tap the table |
-| Power | Drag the vertical power bar |
+| Power | D-pad ↑ / ↓ |
 | Shoot | **Shoot** button |
-| Fine-tune | `←` / `→` buttons beside the power bar |
+| Aim (keypad) | D-pad ← / → (hold to accelerate) |
+| Fine mode | Centre `Fine` button in the D-pad |
 | Spin / pitch | Spin pad on the right rail (landscape) or lower panel (portrait) |
 | Menu | `☰` |
 | Fullscreen | `⛶` |

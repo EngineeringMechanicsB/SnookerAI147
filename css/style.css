@@ -178,6 +178,8 @@ body.pool-mode .hud-break { display:none; }
 /* display:contents 让包装 div 自己不生成盒子，子元素照旧是 .hud / .control-bar
    的直接 flex 项 —— 加这层包装完全是为了手机版能把整组搬进抽屉。 */
 .hud-more, .bar-more { display:contents; }
+.hud-scores { display:contents; }
+.hud-toggle-btn { display:none; }
 .mobile-menu-btn, .mobile-quick-btn, .hud-btns, .mobile-dpad { display:none; }
 /* 桌面端显式的「切手机布局」入口；手机布局下由 mobile.css 隐藏。 */
 .mobile-layout-btn {
