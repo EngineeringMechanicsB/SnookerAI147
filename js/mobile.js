@@ -186,6 +186,39 @@
   });
 
   // ================================================================
+  //  3b. 手机摆白球虚拟方向键
+  // ================================================================
+  const dpad = $('mobileDpad');
+  if (dpad) {
+    let holdTimer = null;
+    let holdDir = null;
+    const step = () => {
+      if (!holdDir || !SNK.game || !SNK.game.moveCueBallStep) return;
+      const v = holdDir === 'up' ? { x: 0, y: -3 } :
+        holdDir === 'down' ? { x: 0, y: 3 } :
+        holdDir === 'left' ? { x: -3, y: 0 } : { x: 3, y: 0 };
+      SNK.game.moveCueBallStep(v.x, v.y);
+    };
+    const stop = () => {
+      if (holdTimer) { clearInterval(holdTimer); holdTimer = null; }
+      holdDir = null;
+    };
+    for (const b of dpad.querySelectorAll('.dpad-btn')) {
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        stop();
+        holdDir = b.dataset.dir;
+        step();
+        holdTimer = setInterval(step, 75);
+        try { b.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      });
+      b.addEventListener('pointerup', stop);
+      b.addEventListener('pointercancel', stop);
+    }
+    window.addEventListener('blur', stop);
+  }
+
+  // ================================================================
   //  4. 全屏（常驻按钮，不在抽屉里）
   // ================================================================
   const canFullscreen = !!(document.documentElement.requestFullscreen ||

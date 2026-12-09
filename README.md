@@ -64,6 +64,7 @@ Mobile landscape demo:
   stay high quality.
 - **Saves** — autosave, three manual slots, JSON export/import.
 - **Bilingual UI** — English and Chinese, switchable without reloading.
+- **Cue-ball placement** — first person: cursor-follow inside the D, keyboard nudging, click/Space to confirm. Mobile: a virtual D-pad appears while placing.
 - **Mobile layout** — explicit toggle (desktop: `Mobile layout`, mobile drawer:
   `Desktop layout`) or `index.html?layout=mobile`. No user-agent, pointer or
   touch-capability detection is used.
@@ -89,6 +90,7 @@ Mobile landscape demo:
 | Pause | `P` |
 | Hide / show UI (and browser fullscreen) | `Esc` |
 | First-person view | **1st Person** button; same WASD/HJKL/arrow mapping; `V` toggles shot ↔ observation view; `F` slow mode |
+| Place cue ball | In first person the cue ball follows the cursor, clamped to the D; WASD/HJKL/arrows also move it; click/Space confirms |
 | Orbit in observation | `A`/`D`, `H`/`L`, or `←`/`→` orbit; `W`/`S`, `J`/`K`, or `↑`/`↓` raise/lower the view; drag also orbits |
 | Planner | **Planner** button |
 | Tutorial | **Tutorial** button |

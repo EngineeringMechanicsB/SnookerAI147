@@ -233,6 +233,45 @@ html.mobile .control-bar {
 }
 html.mobile .control-bar .bar-more { display: none; }  /* 已搬进抽屉 */
 
+/* ---------- 摆白球：虚拟方向键 ---------- */
+html.mobile .mobile-dpad { display: none; }
+html.mobile body.placing .mobile-dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 5px;
+  width: 150px;
+  height: 150px;
+  justify-self: center;
+  align-self: center;
+}
+html.mobile .dpad-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e9ecf5;
+  font-family: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: none;
+}
+html.mobile .dpad-btn:active { background: rgba(255, 217, 61, 0.22); color: #ffd93d; }
+html.mobile .dpad-btn[data-dir="up"] { grid-area: 1 / 2; }
+html.mobile .dpad-btn[data-dir="left"] { grid-area: 2 / 1; }
+html.mobile .dpad-center { grid-area: 2 / 2; border-radius: 50%; background: rgba(255,255,255,0.05); }
+html.mobile .dpad-btn[data-dir="right"] { grid-area: 2 / 3; }
+html.mobile .dpad-btn[data-dir="down"] { grid-area: 3 / 2; }
+/* 摆球时加塞/力度无关，把位置让给方向键；Confirm 仍留在出杆按钮里 */
+html.mobile body.placing .spin-wrap { display: none; }
+html.mobile body.placing .power-track,
+html.mobile body.placing .power-value,
+html.mobile body.placing .nudge-group { display: none; }
+html.mobile body.placing .power-wrap { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+html.mobile body.placing .shoot-btn { grid-column: 1 / -1; grid-row: 1; }
+
+
 html.mobile .spin-wrap { flex: 0 0 auto; gap: 0; justify-content: center; }
 html.mobile .spin-info { display: none; }
 html.mobile #spinPad {
@@ -383,6 +422,7 @@ html.mobile .power-label { display: none; }
 @media (orientation: landscape) and (max-width: 760px) {
   html.mobile { --side-w: 140px; }
   html.mobile #spinPad { width: 138px; height: 138px; }
+  html.mobile body.placing .mobile-dpad { width: 126px; height: 126px; }
 }
 
 /* 对话气泡在手机上会压住底部控件，直接不做 */

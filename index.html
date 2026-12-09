@@ -196,6 +196,15 @@
       </div>
     </div>
 
+    <!-- 手机摆白球：虚拟方向键（只在 placing 时显示） -->
+    <div class="mobile-dpad" id="mobileDpad" aria-label="Move cue ball">
+      <button type="button" class="dpad-btn" data-dir="up" aria-label="Up">&#9650;</button>
+      <button type="button" class="dpad-btn" data-dir="left" aria-label="Left">&#9664;</button>
+      <span class="dpad-center" aria-hidden="true"></span>
+      <button type="button" class="dpad-btn" data-dir="right" aria-label="Right">&#9654;</button>
+      <button type="button" class="dpad-btn" data-dir="down" aria-label="Down">&#9660;</button>
+    </div>
+
     <!-- 力度 + 出杆。力度条可以直接拖，出杆是独立动作 -->
     <div class="power-wrap" id="powerWrap">
       <div class="power-track" id="powerTrack">

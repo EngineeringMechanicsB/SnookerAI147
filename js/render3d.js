@@ -2896,7 +2896,8 @@
     pickNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     // 第一视角混合期间实际渲染的是 camBlend；射线必须跟同一台相机，
     // 否则混合的约 1 秒内鼠标瞄准会偏。
-    const cam = (perspCam && shotCam.w > 0.001 && camBlend) ? camBlend : camPersp;
+    const cam = (fpOn && camFP) ? camFP
+      : ((perspCam && shotCam.w > 0.001 && camBlend) ? camBlend : camPersp);
     pickRay.setFromCamera(pickNdc, cam);
     const hit = pickRay.ray.intersectPlane(pickPlane, pickHit);
     if (!hit) return null;                     // 射线与台面平行（理论上不会）

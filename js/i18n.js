@@ -342,9 +342,12 @@
       '把白球拖到 D 区任意位置，然后按 <em>空格</em> 确认',
     'Drag the white anywhere inside the D, then tap <em>Confirm</em>':
       '把白球拖到 D 区任意位置，然后点 <em>确认</em>',
+    'Move the white inside the D with the D-pad, then tap <em>Confirm</em>':
+      '用方向键把白球移到 D 区内，然后点 <em>确认</em>',
     'Placing the cue ball': '摆放白球',
     'Drag inside the D, then press Space to confirm': '在 D 区内拖动，按空格确认',
     'Drag inside the D, then tap Confirm': '在 D 区内拖动，点确认',
+    'Move the white inside the D, then tap Confirm': '在 D 区内移动白球，点确认',
     'The cue ball must be inside the D': '白球必须放在 D 区内',
     '8-Ball': '8 球',
     'Open table · pot any colour to choose solids or stripes, then the 8-ball':

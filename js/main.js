@@ -503,6 +503,7 @@
   function updateHUD() {
     const poolMode = (G.gameMode === 'eightball' || G.gameMode === 'nineball');
     document.body.classList.toggle('pool-mode', poolMode);
+    document.body.classList.toggle('placing', G.state === 'placing');
     dom.p1Score.textContent = G.scores[0];
     dom.p2Score.textContent = G.scores[1];
     dom.p1Box.classList.toggle('active', G.currentPlayer === 0 && G.state !== 'over');
@@ -1557,7 +1558,7 @@
       G.state = 'placing';
       G.draggingCueBall = false;
       showMsg('Cue ball in hand', mobileUI()
-        ? 'Drag the white anywhere inside the D, then tap <em>Confirm</em>'
+        ? 'Move the white inside the D with the D-pad, then tap <em>Confirm</em>'
         : 'Drag the white anywhere inside the D, then press <em>Space</em> to confirm', 5200);
     }
     updateHUD();
@@ -3043,15 +3044,10 @@
         const dx = e.movementX || 0;
         if (dx) G.aimAngle = C.normAngle(G.aimAngle + dx * 0.0026);
       } else if (G.state === 'placing' && G.cueBall && G.cueBall.isOnTable() &&
-                 G.draggingCueBall && R3D && R3D.pickTable) {
+                 R3D && R3D.pickTable) {
+        // 第一人称摆球：白球直接跟随光标，并夹在 D 区/台面内
         const q = R3D.pickTable(e.clientX, e.clientY);
-        if (q) {
-          const dx = q.x - C.BAULK_X, dy = q.y - C.CY2;
-          if (Math.hypot(dx, dy) <= C.DR && q.x <= C.BAULK_X &&
-              !C.ballOverlaps(G.balls, q.x, q.y, G.cueBall)) {
-            G.cueBall.x = q.x; G.cueBall.y = q.y;
-          }
-        }
+        if (q) placeCueBallAt(q.x, q.y);
       }
       return;
     }
@@ -3107,13 +3103,9 @@
       if (G.state === 'aim' && !G.fpObserve) { setAimLock(!G.aimLocked); return; }
       if (G.state === 'placing') {
         const q = (R3D && R3D.pickTable) ? R3D.pickTable(e.clientX, e.clientY) : null;
-        if (q) {
-          const dx = q.x - C.BAULK_X, dy = q.y - C.CY2;
-          if (Math.hypot(dx, dy) <= C.DR && q.x <= C.BAULK_X &&
-              !C.ballOverlaps(G.balls, q.x, q.y, G.cueBall)) {
-            G.cueBall.x = q.x; G.cueBall.y = q.y; G.draggingCueBall = true;
-          }
-        }
+        if (q) placeCueBallAt(q.x, q.y);
+        confirmPlacement();
+        G.draggingCueBall = false;
         return;
       }
       return;
@@ -3206,13 +3198,8 @@
       }
       if (G.state === 'placing') {
         const q = (R3D && R3D.pickTable) ? R3D.pickTable(e.touches[0].clientX, e.touches[0].clientY) : null;
-        if (q) {
-          const ddx = q.x - C.BAULK_X, ddy = q.y - C.CY2;
-          if (Math.hypot(ddx, ddy) <= C.DR && q.x <= C.BAULK_X &&
-              !C.ballOverlaps(G.balls, q.x, q.y, G.cueBall)) {
-            G.cueBall.x = q.x; G.cueBall.y = q.y; G.draggingCueBall = true;
-          }
-        }
+        if (q) placeCueBallAt(q.x, q.y);
+        G.draggingCueBall = true;
         return;
       }
       return;
@@ -3289,13 +3276,7 @@
         if (dx) { G.aimAngle = C.normAngle(G.aimAngle + dx * 0.0035); touchMoved = true; }
       } else if (G.state === 'placing' && G.draggingCueBall) {
         const q = (R3D && R3D.pickTable) ? R3D.pickTable(tp.clientX, tp.clientY) : null;
-        if (q) {
-          const ddx = q.x - C.BAULK_X, ddy = q.y - C.CY2;
-          if (Math.hypot(ddx, ddy) <= C.DR && q.x <= C.BAULK_X &&
-              !C.ballOverlaps(G.balls, q.x, q.y, G.cueBall)) {
-            G.cueBall.x = q.x; G.cueBall.y = q.y;
-          }
-        }
+        if (q) placeCueBallAt(q.x, q.y);
       }
       return;
     }
@@ -3352,8 +3333,7 @@
   if (dom.shootBtn) {
     dom.shootBtn.addEventListener('click', () => {
       if (G.state === 'placing') {
-        if (isCueBallInDZ()) { G.state = 'aim'; updateHUD(); maybeScheduleAI(); }
-        else showFoul('The cue ball must be inside the D');
+        confirmPlacement();
         return;
       }
       if (canShoot()) shoot();
@@ -3607,7 +3587,7 @@
     }
 
     // 第一人称观察视角：A/D/H/L 绕台；W/S/J/K/↑↓ 升降
-    if (G.fpView && !fpAimActive()) {
+    if (G.fpView && !fpAimActive() && G.state !== 'placing') {
       const st = (ctrl || G.preciseMode) ? C.ORBIT_KEY_SLOW : C.ORBIT_KEY_STEP;
       if (keyLeft) { e.preventDefault(); R3D.firstPersonAzimuth(-st); return; }
       if (keyRight) { e.preventDefault(); R3D.firstPersonAzimuth(st); return; }
@@ -3618,12 +3598,26 @@
     // ★ 回合守卫必须放在空格分支之前。
     if (!humanTurn()) return;
 
+    // 摆白球：WASD/HJKL/方向键直接移动白球（F 慢速时步长更小）
+    if (isPlacing) {
+      let dx = 0, dy = 0;
+      const s = G.preciseMode ? 1 : 3;
+      if (keyUp) dy -= s;
+      if (keyDown) dy += s;
+      if (keyLeft) dx -= s;
+      if (keyRight) dx += s;
+      if (dx || dy) {
+        e.preventDefault();
+        moveCueBallStep(dx, dy);
+        return;
+      }
+    }
+
     if (e.key === ' ' || e.key === 'Space') {
       if (e.repeat) return;
       e.preventDefault();
       if (isPlacing) {
-        if (isCueBallInDZ()) { G.state = 'aim'; updateHUD(); maybeScheduleAI(); }
-        else showFoul('The cue ball must be inside the D');
+        confirmPlacement();
       } else if (isDrag || isPower) shoot();
       else if (isAim) shoot();          // 空格 = 出杆
       return;
@@ -3676,7 +3670,7 @@
       G.cueBall.wx = 0; G.cueBall.wy = 0; G.cueBall.wz = 0;
       updateHUD();
       showMsg('Placing the cue ball', mobileUI()
-        ? 'Drag inside the D, then tap Confirm'
+        ? 'Move the white inside the D, then tap Confirm'
         : 'Drag inside the D, then press Space to confirm', 5000);
     }
   });
@@ -3684,6 +3678,50 @@
   document.addEventListener('keyup', e => { G.keysPressed[e.key] = false; });
   // 切走窗口时不会收到 keyup；清空按住状态，避免回来还在自动加力
   window.addEventListener('blur', () => { G.keysPressed = {}; });
+
+  // ---------- 白球放置：光标跟随 + 方向键/D-pad ----------
+  // 限制在 D 区（斯诺克）或整张台面（池球自由球），不越界、不压球。
+  function clampCuePlacement(x, y) {
+    x = C.clamp(x, C.L + C.BALL_R, C.R - C.BALL_R);
+    y = C.clamp(y, C.T + C.BALL_R, C.B - C.BALL_R);
+    if (!C.IS_POOL_TABLE) {
+      if (x > C.BAULK_X) x = C.BAULK_X;
+      const dx = x - C.BAULK_X, dy = y - C.CY2;
+      const d = Math.hypot(dx, dy);
+      if (d > C.DR) {
+        const k = C.DR / d;
+        x = C.BAULK_X + dx * k;
+        y = C.CY2 + dy * k;
+      }
+    }
+    return { x, y };
+  }
+
+  function placeCueBallAt(x, y) {
+    if (!G.cueBall || G.state !== 'placing') return false;
+    const p = clampCuePlacement(x, y);
+    if (C.ballOverlaps(G.balls, p.x, p.y, G.cueBall)) return false;
+    G.cueBall.x = p.x; G.cueBall.y = p.y;
+    G.cueBall.vx = 0; G.cueBall.vy = 0;
+    G.cueBall.wx = 0; G.cueBall.wy = 0; G.cueBall.wz = 0;
+    G.mx = p.x; G.my = p.y;
+    G.ballsVersion++;
+    return true;
+  }
+
+  function moveCueBallStep(dx, dy) {
+    if (!G.cueBall || G.state !== 'placing') return false;
+    return placeCueBallAt(G.cueBall.x + dx, G.cueBall.y + dy);
+  }
+
+  function confirmPlacement() {
+    if (G.state !== 'placing') return false;
+    if (!isCueBallInDZ() && !C.IS_POOL_TABLE) { showFoul('The cue ball must be inside the D'); return false; }
+    G.state = 'aim';
+    updateHUD();
+    maybeScheduleAI();
+    return true;
+  }
 
   function isCueBallInDZ() {
     if (!G.cueBall) return false;
@@ -4174,8 +4212,9 @@
       R3D.setFirstPerson(true);
       document.body.classList.add('fp-view');
       if (dom.fpBtn) dom.fpBtn.textContent = fpBtnText();
-      showMsg('First person',
-        'A/D aim · W/S power · Shift spin · Ctrl slow · V observation view · Space/Shoot to play', 4200);
+      showMsg('First person', G.state === 'placing'
+        ? 'Move mouse or WASD to place the cue ball · click/Space to confirm'
+        : 'A/D aim · W/S power · Shift spin · Ctrl slow · V observation view · Space/Shoot to play', 4200);
     } else {
       G.fpView = false;
       if (R3D && R3D.setFirstPerson) R3D.setFirstPerson(false);
@@ -4647,6 +4686,8 @@
     isFirstPerson: function () { return !!G.fpView; },
     is3d: function () { return use3d; },
     updatePowerDisplay: updatePowerDisplay,
+    moveCueBallStep: moveCueBallStep,
+    confirmPlacement: confirmPlacement,
     spectate: spectate,
     toggleUiHidden: toggleUiHidden,
     showSummary: showSummary,
