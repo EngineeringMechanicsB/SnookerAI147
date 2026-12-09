@@ -18,7 +18,7 @@
 | [05 教学与三点规划](05-tutorial-planner.md) | 课程数据、演示、通过判定、反向搜索 | 改教学或练习工具 |
 | [06 3D 场景与渲染](06-render3d.md) | three.js 场景、灯光、袋口包边、粉块 | 改 3D 表现 |
 | [07 声音系统](07-audio.md) | Web Audio 合成、击球音、环境声 | 改音色、改音频行为 |
-| [08 UI 与交互](08-ui-and-input.md) | 固定画布、状态行、全屏隐藏、输入 | 改布局、改操作 |
+| [08 UI 与交互](08-ui-and-input.md) | 桌面/手机布局、统一键位、第一人称、D-pad、全屏 | 改布局、改操作 |
 | [09 测试与调试](09-testing.md) | 自检、Node 脚本、无头浏览器 | 提交前验证 |
 | [10 开发困难与解决记录](10-difficulties.md) | 典型 bug、错误思路、最终方案 | 遇到类似问题时 |
 | [11 构建、发布与维护](11-build-release.md) | 运行、备份、Git、发布清单 | 准备发布或交接 |
@@ -42,7 +42,7 @@ three.js 做 3D，物理、规则、AI、教学、音频全部在本地运行，
 - 斯诺克、8 球、9 球三种模式可玩。
 - AI 档位：Novice、Amateur、Veteran、Master 147，以及五个真实球员画像。
 - 教学：4 课 15 步；三点规划；犯规后的“重解”规则。
-- 2D/3D 双视图；3D 台球厅场景；程序化音频。
+- 2D/3D / 第一人称；3D 台球厅场景；手机全屏 3D 房间、抽屉/侧栏/D-pad；程序化音频。
 - 3D 可点击酒杯/吊灯/花瓶；墙上排行榜；画质 Auto/Low/Medium/High。
 - 浏览器自检 `index.html?selftest=1` 可用。
 - 代码仓库：<https://github.com/EngineeringMechanicsB/SnookerAI147>

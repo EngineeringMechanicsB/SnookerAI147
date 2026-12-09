@@ -23,7 +23,8 @@
 ```text
 index.html              页面骨架、HUD、控制条、弹窗
 css/
-  style.css             布局、主题、状态行、动画
+  style.css             桌面布局、主题、状态行、动画
+  mobile.css            手机布局：侧栏/抽屉/全屏 3D/毛玻璃
   fonts.css             内嵌字体（base64，file:// 可用）
 js/
   constants.js          台面尺寸、球色、物理常数、袋口、球杆几何
@@ -44,6 +45,7 @@ js/
   chatter.js            球员性格对话
   tutorial.js           教学课程数据、摆球、演示、判定
   main.js               游戏状态、输入、主循环、UI 编排
+  mobile.js             布局切换、抽屉搬家、D-pad、双指缩放、全屏
   selftest.js           浏览器自检
 vendor/
   three.min.js          three.js r149
@@ -103,6 +105,8 @@ constants, cueclear, physics, rules, sim, ai-style, ai
 | `plan` | 三点规划状态 |
 | `chalks` | 库边粉块位置 |
 | `shotCount`、`chalkAt` | 粉块出现节奏 |
+| `fpView`、`fpObserve` | 第一人称 / 观察视角 |
+| `preciseMode` | F 或手机 `Fine` 的慢速精准模式 |
 
 `G` 是单局状态，不做不可变更新。AI 搜索时会克隆球局，不直接改 `G.balls`；
 真正应用结果时走 `simulateShot` 和 `advanceWorld`。
