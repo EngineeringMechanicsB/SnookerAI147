@@ -76,17 +76,19 @@ Mobile landscape demo:
 | Set power | Drag the power bar |
 | Shoot | `Space` or **Shoot** |
 | Fine-tune aim | Mouse wheel, `Shift+←/→`, or the arrow buttons |
-| Adjust aim | `A`/`D` or `←`/`→` |
-| Power up/down | `W`/`S` or `↑`/`↓` |
-| Side spin | `Shift+A/D`, `Shift+←/→`, `Q`/`E` |
-| Top/back spin | `Shift+W/S`, `Shift+↑/↓` |
+| Adjust aim | `A`/`D`, `H`/`L`, or `←`/`→` |
+| Power up/down | `W`/`S`, `J`/`K`, or `↑`/`↓` |
+| Slow precision | `F` toggles normal / slow mode (`Ctrl` also slows on browser-safe keys) |
+| Side spin | `Shift` + horizontal key |
+| Top/back spin | `Shift` + vertical key |
+| Cue pitch | `Ctrl+Shift+↑/↓` or `Shift+PageUp/PageDown` |
 | Reset spin | `X` |
 | Cycle aiming guide | `G` |
 | 3D orbit camera | `O` |
 | Pause | `P` |
-| Hide / show UI (and browser fullscreen) | `H` or `Esc` |
-| First-person view | **1st Person** button; A/D or ←/→ aim, W/S or ↑/↓ power, mouse also turns; click to lock |
-| Orbit after a shot | Q/E, ←/→, or drag the table (first person rises to 1.80 m) |
+| Hide / show UI (and browser fullscreen) | `Esc` |
+| First-person view | **1st Person** button; same WASD/HJKL/arrow mapping; `V` toggles shot ↔ observation view; `F` slow mode |
+| Orbit in observation | `A`/`D`, `H`/`L`, or `←`/`→` orbit; `W`/`S`, `J`/`K`, or `↑`/`↓` raise/lower the view; drag also orbits |
 | Planner | **Planner** button |
 | Tutorial | **Tutorial** button |
 | Save / load | **Saves** menu |

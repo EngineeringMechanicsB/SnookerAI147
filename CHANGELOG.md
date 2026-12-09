@@ -13,8 +13,12 @@
 - New default aiming guide: cue-ball path fades out after at most 2.8 m and the
   first contacted ball shows a direction fan whose width narrows with speed.
   The fan is anchored at the contact position and projected on the table plane.
-- First-person keys: A/D or arrows aim, W/S or arrows set power, Q/E orbit
-  after the shot.
+- Unified keys: WASD, HJKL and arrows are equivalent. Aim with horizontal keys, power with vertical keys, `F` toggles slow
+  precision, Shift applies spin, Ctrl+Shift+↑/↓ (or Shift+PageUp/PageDown)
+  controls cue pitch. Q/E shortcuts removed.
+- First person: V toggles shot view and 1.80 m observation view; in observation
+  horizontal keys orbit and vertical keys raise/lower the camera (top view at
+  the top).
 - Mobile layout: side rails on landscape, lower panel on portrait, large spin
   pad (147/150 px) and a vertical power bar; spin pad no longer jumps on release.
 - Explicit desktop/mobile layout switch (no user-agent or pointer detection).

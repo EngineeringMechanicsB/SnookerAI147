@@ -105,7 +105,7 @@
       'msg.cueBlocked': 'Something is tight behind the cue ball. The cue has been raised to {deg}° automatically; raise it further for even lower contact.',
       'ui.powerDrag': 'Drag to set power',
       'ui.volume': 'Volume',
-      'ui.spinHint': 'Click label to centre\nW/S or ↑/↓ power · A/D or ←/→ aim\nShift + A/D side · Shift + W/S follow\nQ/E side · X reset · outer ring pitch',
+      'ui.spinHint': 'Click label to centre\nW/S or ↑/↓ power · A/D or ←/→ aim\nShift spin · F slow mode\nCtrl+Shift/PageUp pitch · X reset',
       'ui.reds': 'Reds',
       'ui.ballsLeft': 'Balls left',
       'ui.on': 'On',
@@ -255,7 +255,7 @@
       'msg.cueBlocked': '白球背后被球/库边挡住。球杆已自动抬到 {deg}°；想打更低的位置，可在俯仰环上继续抬高。',
       'ui.powerDrag': '拖动力度条设置力度',
       'ui.volume': '音量',
-      'ui.spinHint': '点击文字回正\nW/S 或 ↑/↓ 力度 · A/D 或 ←/→ 方向\nShift + A/D 左右塞 · Shift + W/S 高低杆\nQ/E 左右塞 · X 清空 · 外圈调俯仰',
+      'ui.spinHint': '点击文字回正\nW/S 或 ↑/↓ 力度 · A/D 或 ←/→ 方向\nShift 调塞 · F 切换慢速\nCtrl+Shift/PageUp 俯仰 · X 清空',
       'ui.reds': '红球',
       'ui.ballsLeft': '剩余球',
       'ui.on': '目标',
@@ -396,9 +396,9 @@
     'Centre': '中心', 'Top': '高杆', 'Bottom': '低杆', 'Left': '左塞', 'Right': '右塞',
     'Top + Right': '高杆 + 右塞', 'Top + Left': '高杆 + 左塞',
     'Bottom + Right': '低杆 + 右塞', 'Bottom + Left': '低杆 + 左塞',
-    'Drag to enter 3D · idle 1–1.5 min then slow orbit · Wheel to zoom · C for the top view · H to hide the UI':
-      '拖动进入 3D · 闲置 1~1.5 分钟后缓慢环绕 · 滚轮缩放 · C 回俯视 · H 隐藏界面',
-    'Spectating (2D view) · H to hide the UI': '观战中（2D）· 按 H 隐藏界面',
+    'Drag to enter 3D · idle 1–1.5 min then slow orbit · Wheel to zoom · C for the top view · Esc to hide the UI':
+      '拖动进入 3D · 闲置 1~1.5 分钟后缓慢环绕 · 滚轮缩放 · C 回俯视 · Esc 隐藏界面',
+    'Spectating (2D view) · Esc to hide the UI': '观战中（2D）· 按 Esc 隐藏界面',
     'Aim locked · click to move · wheel or ← → to fine-tune':
       '瞄准已锁定 · 点击解锁 · 滚轮或 ← → 微调',
     'Click the table to lock the aim': '点击台面锁定瞄准',

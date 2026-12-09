@@ -419,13 +419,6 @@
     ctx.strokeStyle = 'rgba(255,220,140,0.85)';
     ctx.lineWidth = 1.2;
     ctx.stroke();
-    // 中轴短线，指出大概方向
-    ctx.beginPath();
-    ctx.moveTo(ax + Math.cos(ang) * 8, ay + Math.sin(ang) * 8);
-    ctx.lineTo(ax + Math.cos(ang) * (r * 0.82), ay + Math.sin(ang) * (r * 0.82));
-    ctx.strokeStyle = 'rgba(255,235,170,0.9)';
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
     ctx.restore();
   }
 
@@ -797,16 +790,6 @@
         ctx.strokeStyle = 'rgba(255,225,150,0.85)';
         ctx.lineWidth = 1.5;
         ctx.stroke();
-        // 中轴
-        const tip = project(ax + Math.cos(ang) * r * 0.82, ay + Math.sin(ang) * r * 0.82);
-        if (tip) {
-          ctx.beginPath();
-          ctx.moveTo(apex.x, apex.y);
-          ctx.lineTo(tip.x, tip.y);
-          ctx.strokeStyle = 'rgba(255,235,170,0.9)';
-          ctx.lineWidth = 1.4;
-          ctx.stroke();
-        }
       }
     }
     ctx.restore();

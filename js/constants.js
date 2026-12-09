@@ -252,8 +252,12 @@
   SNK.FAN_HALF_SLOW = FAN_HALF_SLOW;
 
   // 瞄准微调步长（弧度）。粗调 0.05°，精调 0.001°（[ / ] 或 Shift+滚轮）。
-  SNK.AIM_STEP_COARSE = 0.05 * Math.PI / 180;
-  SNK.AIM_STEP_FINE = 0.001 * Math.PI / 180;
+  SNK.AIM_STEP_COARSE = 0.25 * Math.PI / 180;   // 普通方向键：0.25°/次
+  SNK.AIM_STEP_SLOW = 0.05 * Math.PI / 180;    // Ctrl：慢速精准
+  SNK.AIM_STEP_FINE = 0.001 * Math.PI / 180;   // [ / ] 极精调
+  SNK.PITCH_KEY_STEP = 1;                       // Ctrl+Shift+纵向键：1°/次
+  SNK.ORBIT_KEY_STEP = 0.05;                    // 观察视角绕台/升降：弧度/次
+  SNK.ORBIT_KEY_SLOW = 0.012;
   SNK.SPACING = SPACING;
   SNK.MAX_SIM_FRAMES = MAX_SIM_FRAMES;
 

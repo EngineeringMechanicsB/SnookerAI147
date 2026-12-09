@@ -65,7 +65,7 @@
   let fpOn = false;                  // 用户显式切换的第一人称模式
   let fpWasAim = true;               // 上一帧是否在瞄准位（用于进入/退出环视的过渡）
   let camFP = null;                  // 第一人称专用透视机
-  let fpOrb = { az: -Math.PI / 2, r: 1400 };
+  let fpOrb = { az: -Math.PI / 2, r: 1000, elev: 0.37 };
   let fpSnap = false;
   let cueBackDist = Infinity;        // 白球身后到库边的距离（px），瞄准机位/架杆用
   let cueRestVisible = false;
@@ -4101,10 +4101,14 @@
 
   function firstPersonOrbit(dx, dy) {
     fpOrb.az -= dx * 0.0055;
-    if (dy) fpOrb.r = Math.max(700, Math.min(3600, fpOrb.r * Math.exp(dy * 0.004)));
+    if (dy) fpOrb.elev = Math.max(0.10, Math.min(1.53, fpOrb.elev + dy * 0.004));
   }
   function firstPersonZoom(f) {
-    fpOrb.r = Math.max(700, Math.min(3600, fpOrb.r * f));
+    fpOrb.r = Math.max(700, Math.min(2400, fpOrb.r * f));
+  }
+  function firstPersonAzimuth(d) { fpOrb.az += d; }
+  function firstPersonElevate(d) {
+    fpOrb.elev = Math.max(0.10, Math.min(1.53, fpOrb.elev + d));
   }
 
   function updateFirstPerson(dt, view) {
@@ -4128,12 +4132,15 @@
       fpWasAim = true;
     } else {
       if (prevAim) {
-        // 进入环视：以当前水平位置初始化绕台角度，避免镜头瞬移
+        // 进入环视：水平角接着当前位置，高度回到 1.80m
         fpOrb.az = Math.atan2(camFP.position.z, camFP.position.x);
-        fpOrb.r = Math.max(1100, Math.hypot(camFP.position.x, camFP.position.z));
+        fpOrb.r = 1000;
+        fpOrb.elev = 0.37;                       // 1000 * sin(0.37) ≈ 362px ≈ 1.80m
         fpWasAim = false;
       }
-      fpTmp.set(Math.cos(fpOrb.az) * fpOrb.r, 357, Math.sin(fpOrb.az) * fpOrb.r); // 1.80m
+      const ce = Math.cos(fpOrb.elev), se = Math.sin(fpOrb.elev);
+      fpTmp.set(Math.cos(fpOrb.az) * ce * fpOrb.r, se * fpOrb.r,
+                Math.sin(fpOrb.az) * ce * fpOrb.r);
       if (fpSnap) { camFP.position.copy(fpTmp); fpSnap = false; }
       else camFP.position.lerp(fpTmp, 1 - Math.exp(-dt * 3.6));
       camFP.lookAt(0, 0, 0);
@@ -4171,6 +4178,8 @@
     isFirstPerson: function () { return fpOn; },
     firstPersonOrbit: firstPersonOrbit,
     firstPersonZoom: firstPersonZoom,
+    firstPersonAzimuth: firstPersonAzimuth,
+    firstPersonElevate: firstPersonElevate,
     setLeaderboard: function (entries, title) {
       leaderboardEntries = (entries || []).slice(0, 8);
       drawLeaderboard(leaderboardEntries, title);

@@ -183,6 +183,8 @@
     currentPlayer: 0,
     state: 'aim',            // aim | powering | dragging | stroking | placing | moving | over
     fpView: false,           // 第一人称视图（3D 透视，母球后方）
+    fpObserve: false,        // 第一人称观察视角（1.8m 绕台），V 切换
+    preciseMode: false,      // F：正常/慢速精准
     aimAngle: 0,
     aimLocked: false,        // 瞄准是否被"定住"（点台面切换）。锁定期间鼠标移动不改方向
     power: 0,
@@ -1468,6 +1470,7 @@
     G.replayCandidate = null;
     G.replayPromptOpen = false;
     G.plan = null;
+    if (G.fpView) G.fpObserve = false;
     if (dom.replayOverlay) dom.replayOverlay.hidden = true;
     if (dom.plannerHud) dom.plannerHud.hidden = true;
     G.scores = [0, 0];
@@ -2624,8 +2627,7 @@
         state: G.state,
         humanTurn: humanTurn(),
         fpView: !!G.fpView,
-        fpAim: !!G.fpView && humanTurn() && (G.state === 'aim' || G.state === 'powering' ||
-          G.state === 'dragging' || G.state === 'stroking' || G.state === 'placing'),
+        fpAim: fpAimActive(),
         preview: pv3d,
         guideMode: G.guideMode,
         pitchDeg: effSpin.pitchDeg,
@@ -2794,13 +2796,19 @@
 
     // 按住方向键持续调力度（瞄准状态一直有效）。按 60Hz 的步长折算成真实时间，
     // 这样 170Hz 屏幕上不会变成 3 倍速。
-    if (G.state === 'aim' && humanTurn() && G.cueBall && G.cueBall.isOnTable()) {
-      const step = 0.12 * (dtMs / PHYS_STEP_MS);
-      const shift = !!G.keysPressed['Shift'];
+    if (G.state === 'aim' && humanTurn() && !G.fpObserve &&
+        G.cueBall && G.cueBall.isOnTable()) {
+      const ctrlDown = !!(G.keysPressed['Control'] || G.keysPressed['Meta']);
+      const shiftDown = !!G.keysPressed['Shift'];
+      // Ctrl 慢速加减力度；Shift（加塞）和 Ctrl+Shift（俯仰）不推进力度
+      const step = 0.12 * (dtMs / PHYS_STEP_MS) *
+        ((ctrlDown || G.preciseMode) && !shiftDown ? 0.25 : 1);
       let d = 0;
-      if (!shift) {
-        if (G.keysPressed['w'] || G.keysPressed['W'] || G.keysPressed['ArrowUp']) d += step;
-        if (G.keysPressed['s'] || G.keysPressed['S'] || G.keysPressed['ArrowDown']) d -= step;
+      if (!shiftDown) {
+        if (G.keysPressed['w'] || G.keysPressed['W'] || G.keysPressed['k'] || G.keysPressed['K'] ||
+            G.keysPressed['ArrowUp']) d += step;
+        if (G.keysPressed['s'] || G.keysPressed['S'] || G.keysPressed['j'] || G.keysPressed['J'] ||
+            G.keysPressed['ArrowDown']) d -= step;
       }
       if (d) { G.power = C.clamp(G.power + d, 0, C.MAX_POWER); updatePowerDisplay(); }
     }
@@ -2879,7 +2887,7 @@
 
   // 第一人称：瞄准位（母球后方） vs 击球后环视位（180cm 绕台）
   function fpAimActive() {
-    return !!G.fpView && humanTurn() &&
+    return !!G.fpView && !G.fpObserve && humanTurn() &&
       (G.state === 'aim' || G.state === 'powering' || G.state === 'dragging' ||
        G.state === 'stroking' || G.state === 'placing');
   }
@@ -3004,7 +3012,7 @@
     // 第一人称：鼠标相对移动转方向（点台面锁定后不再转）
     if (G.fpView) {
       if (!humanTurn() || powerDragging) return;
-      if (G.state === 'aim' && G.cueBall && G.cueBall.isOnTable() && !G.aimLocked) {
+      if (G.state === 'aim' && !G.fpObserve && G.cueBall && G.cueBall.isOnTable() && !G.aimLocked) {
         const dx = e.movementX || 0;
         if (dx) G.aimAngle = C.normAngle(G.aimAngle + dx * 0.0026);
       } else if (G.state === 'placing' && G.cueBall && G.cueBall.isOnTable() &&
@@ -3069,7 +3077,7 @@
         return;
       }
       if (!humanTurn() || !G.cueBall || !G.cueBall.isOnTable()) return;
-      if (G.state === 'aim') { setAimLock(!G.aimLocked); return; }
+      if (G.state === 'aim' && !G.fpObserve) { setAimLock(!G.aimLocked); return; }
       if (G.state === 'placing') {
         const q = (R3D && R3D.pickTable) ? R3D.pickTable(e.clientX, e.clientY) : null;
         if (q) {
@@ -3491,33 +3499,9 @@
       if (e.key === 'r' || e.key === 'R') { e.preventDefault(); if (!e.repeat) resetGame(); return; }
     }
 
-    // ---- 第一人称键盘 ----
-    // 瞄准：A/D 或 ←/→；力度：W/S 或 ↑/↓（沿用下面的默认键位）。
-    // Q/E 绕台；击球后 ←/→ 也能绕台，↑/↓ 调远近。
-    if (G.fpView) {
-      const qKey = e.key === 'q' || e.key === 'Q';
-      const eKey = e.key === 'e' || e.key === 'E';
-      if (!fpAimActive()) {
-        if (qKey || eKey || e.key === 'ArrowLeft' || e.key === 'ArrowRight' ||
-            e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-          e.preventDefault();
-          if (qKey || e.key === 'ArrowLeft') R3D.firstPersonOrbit(-26, 0);
-          else if (eKey || e.key === 'ArrowRight') R3D.firstPersonOrbit(26, 0);
-          else if (e.key === 'ArrowUp') R3D.firstPersonZoom(0.92);
-          else if (e.key === 'ArrowDown') R3D.firstPersonZoom(1.08);
-          return;
-        }
-      } else if (qKey || eKey) {
-        // 第一人称瞄球时，Q/E 不再改左右塞（那是桌面键位）；
-        // 架杆/出杆后再用 Q/E 绕台。
-        e.preventDefault();
-        return;
-      }
-    }
-
     // ---- 观战热键（与回合无关）----
     if (spectate()) {
-      if (e.key === 'h' || e.key === 'H' || e.key === 'Escape') {
+      if (e.key === 'Escape') {
         e.preventDefault();
         if (!e.repeat) toggleUiHidden();
         return;
@@ -3550,24 +3534,60 @@
       return;
     }
 
-    // ---- 隐藏 / 恢复全部 UI（手打、AI 回合、观战都能用）----
-    if ((e.key === 'h' || e.key === 'H' || e.key === 'Escape') && !e.repeat) {
+    // ---- 隐藏 / 恢复全部 UI：Esc（H 现在是击球方向键）----
+    if (e.key === 'Escape' && !e.repeat) {
       e.preventDefault();
       toggleUiHidden();
       return;
     }
 
-    // ---- 辅助线切换（任何时候都能用，纯显示）----
+    // ---- 辅助线切换 ----
     if ((e.key === 'g' || e.key === 'G') && !e.repeat) {
       e.preventDefault();
       setGuideMode((G.guideMode + 1) % 5);
       return;
     }
 
-    // ★ 回合守卫必须放在空格分支**之前**。
-    //   原来它在下面（:872 那行），于是 AI 思考中按空格会走 shoot() ——
-    //   shoot() 自己没有回合守卫，会用人类残留的力度/角度替 AI 出杆，
-    //   然后 AI 的排期再打一次。观战 UI 下这个 bug 会直接毁掉整局。
+    // ---- F：切换正常 / 慢速精准 ----
+    if ((e.key === 'f' || e.key === 'F') && !e.repeat) {
+      e.preventDefault();
+      G.preciseMode = !G.preciseMode;
+      document.body.classList.toggle('precise-mode', G.preciseMode);
+      showMsg('Precision', G.preciseMode
+        ? 'Slow mode · aim/power move in fine steps'
+        : 'Normal speed', 2200);
+      return;
+    }
+
+    // ---- 统一键位：WASD / HJKL / 方向键完全等价 ----
+    const keyUp = e.key === 'w' || e.key === 'W' || e.key === 'k' || e.key === 'K' || e.key === 'ArrowUp';
+    const keyDown = e.key === 's' || e.key === 'S' || e.key === 'j' || e.key === 'J' || e.key === 'ArrowDown';
+    const keyLeft = e.key === 'a' || e.key === 'A' || e.key === 'h' || e.key === 'H' || e.key === 'ArrowLeft';
+    const keyRight = e.key === 'd' || e.key === 'D' || e.key === 'l' || e.key === 'L' || e.key === 'ArrowRight';
+    const ctrl = !!(e.ctrlKey || e.metaKey);
+    const shift = !!e.shiftKey;
+
+    // V：第一人称击球视角 ↔ 1.8m 观察视角
+    if ((e.key === 'v' || e.key === 'V') && G.fpView && !e.repeat) {
+      e.preventDefault();
+      G.fpObserve = !G.fpObserve;
+      if (G.fpObserve) setAimLock(false, true);
+      showMsg('View', G.fpObserve
+        ? 'Observation view · A/D orbit · W/S height · V back to shot'
+        : 'Shot view · A/D aim · W/S power', 3000);
+      return;
+    }
+
+    // 第一人称观察视角：A/D/H/L 绕台；W/S/J/K/↑↓ 升降
+    if (G.fpView && !fpAimActive()) {
+      const st = (ctrl || G.preciseMode) ? C.ORBIT_KEY_SLOW : C.ORBIT_KEY_STEP;
+      if (keyLeft) { e.preventDefault(); R3D.firstPersonAzimuth(-st); return; }
+      if (keyRight) { e.preventDefault(); R3D.firstPersonAzimuth(st); return; }
+      if (keyUp) { e.preventDefault(); R3D.firstPersonElevate(st); return; }
+      if (keyDown) { e.preventDefault(); R3D.firstPersonElevate(-st); return; }
+    }
+
+    // ★ 回合守卫必须放在空格分支之前。
     if (!humanTurn()) return;
 
     if (e.key === ' ' || e.key === 'Space') {
@@ -3577,47 +3597,40 @@
         if (isCueBallInDZ()) { G.state = 'aim'; updateHUD(); maybeScheduleAI(); }
         else showFoul('The cue ball must be inside the D');
       } else if (isDrag || isPower) shoot();
-      else if (isAim) shoot();          // 空格 = 出杆（力度用 ← → 或力度条调）
+      else if (isAim) shoot();          // 空格 = 出杆
       return;
     }
 
-    // ---- 加塞：Shift + 方向键 / WASD；Q/E 仍保留为左右塞快捷键 ----
     if (isAim || isPower) {
-      const s = 0.10;
-      const leftKey = e.key === 'a' || e.key === 'A' || e.key === 'ArrowLeft';
-      const rightKey = e.key === 'd' || e.key === 'D' || e.key === 'ArrowRight';
-      const upKey = e.key === 'w' || e.key === 'W' || e.key === 'ArrowUp';
-      const downKey = e.key === 's' || e.key === 'S' || e.key === 'ArrowDown';
-
-      if (e.shiftKey) {
-        if (leftKey) { G.spinX = C.clamp(G.spinX - s, -C.SPIN_MAX, C.SPIN_MAX); e.preventDefault(); }
-        if (rightKey) { G.spinX = C.clamp(G.spinX + s, -C.SPIN_MAX, C.SPIN_MAX); e.preventDefault(); }
-        if (upKey) { G.spinY = C.clamp(G.spinY + s, -C.SPIN_MAX, C.SPIN_MAX); e.preventDefault(); }
-        if (downKey) { G.spinY = C.clamp(G.spinY - s, -C.SPIN_MAX, C.SPIN_MAX); e.preventDefault(); }
-      }
-      // Q/E 是老键位，仍然直接控制左右塞
-      if (e.key === 'q' || e.key === 'Q') {
-        G.spinX = C.clamp(G.spinX - s, -C.SPIN_MAX, C.SPIN_MAX); e.preventDefault();
-      }
-      if (e.key === 'e' || e.key === 'E') {
-        G.spinX = C.clamp(G.spinX + s, -C.SPIN_MAX, C.SPIN_MAX); e.preventDefault();
-      }
-      if (e.key === 'x' || e.key === 'X') { G.spinX = 0; G.spinY = 0; e.preventDefault(); }
-    }
-
-    // ---- 默认键位：W/S 与 ↑/↓ 调力度；A/D 与 ←/→ 调方向 ----
-    // 力度由 loop() 按按住状态连续推进；这里只阻止页面滚动，不重复加。
-    if (isAim && !e.shiftKey) {
-      if (e.key === 'w' || e.key === 'W' || e.key === 'ArrowUp' ||
-          e.key === 's' || e.key === 'S' || e.key === 'ArrowDown') {
+      // 球杆俯仰：Ctrl+Shift+↑/↓（避开 Ctrl+Shift+W 关窗口、Ctrl+Shift+J 开发者工具），
+      // 或 Shift+PageUp/PageDown（完全无浏览器冲突）
+      const pitchUp = (e.key === 'PageUp') || (ctrl && shift && e.key === 'ArrowUp');
+      const pitchDown = (e.key === 'PageDown') || (ctrl && shift && e.key === 'ArrowDown');
+      if (pitchUp || pitchDown) {
         e.preventDefault();
-      } else if (e.key === 'a' || e.key === 'A' || e.key === 'ArrowLeft') {
-        e.preventDefault();
-        nudgeAim(-1, C.AIM_STEP_COARSE);
-      } else if (e.key === 'd' || e.key === 'D' || e.key === 'ArrowRight') {
-        e.preventDefault();
-        nudgeAim(1, C.AIM_STEP_COARSE);
+        const pstep = G.preciseMode ? 0.25 : C.PITCH_KEY_STEP;
+        G.pitchDeg = C.clamp(G.pitchDeg + (pitchUp ? 1 : -1) * pstep,
+          0, C.PITCH_MAX_DEG);
+        return;
       }
+      // Shift + 方向 = 加塞（横向左右塞、纵向上/下杆）
+      if (shift && !ctrl) {
+        const sp = 0.10;
+        let used = false;
+        if (keyLeft) { G.spinX = C.clamp(G.spinX - sp, -C.SPIN_MAX, C.SPIN_MAX); used = true; }
+        if (keyRight) { G.spinX = C.clamp(G.spinX + sp, -C.SPIN_MAX, C.SPIN_MAX); used = true; }
+        if (keyUp) { G.spinY = C.clamp(G.spinY + sp, -C.SPIN_MAX, C.SPIN_MAX); used = true; }
+        if (keyDown) { G.spinY = C.clamp(G.spinY - sp, -C.SPIN_MAX, C.SPIN_MAX); used = true; }
+        if (used) { e.preventDefault(); return; }
+      }
+      // 横向：普通 0.25°/次；Ctrl 慢速 0.05°/次
+      if (keyLeft || keyRight) {
+        e.preventDefault();
+        nudgeAim(keyLeft ? -1 : 1, (ctrl || G.preciseMode) ? C.AIM_STEP_SLOW : C.AIM_STEP_COARSE);
+        return;
+      }
+      // 纵向：力度由 loop() 按按住状态连续推进，这里只阻止页面滚动
+      if (keyUp || keyDown) e.preventDefault();
     }
 
     // ---- 精调 0.001°：[ / ]（不按住时的单击也有效，按住会由浏览器重复触发）----
@@ -4039,15 +4052,15 @@
     const el = dom.spectateHint;
     if (!el) return;
     const txt = use3d
-      ? 'Drag to enter 3D · idle 1–1.5 min then slow orbit · Wheel to zoom · C for the top view · H to hide the UI'
-      : 'Spectating (2D view) · H to hide the UI';
+      ? 'Drag to enter 3D · idle 1–1.5 min then slow orbit · Wheel to zoom · C for the top view · Esc to hide the UI'
+      : 'Spectating (2D view) · Esc to hide the UI';
     el.textContent = tr(txt);
     el.classList.add('show');
     clearTimeout(hintTimer);
     hintTimer = setTimeout(() => el.classList.remove('show'), 4200);
   }
 
-  // H / Esc 切换"隐藏全部 UI"。
+  // Esc 切换"隐藏全部 UI"（H 已改为击球方向键）。
   // .spectate-hint 故意不在隐藏名单里（见 CSS），否则按完 H 就没人知道怎么操作了。
   let uiAnimTimer = null;
   function setUiHidden(hidden, fromFullscreen) {
@@ -4130,11 +4143,12 @@
       }
       setOrbitView(false);
       G.fpView = true;
+      G.fpObserve = false;
       R3D.setFirstPerson(true);
       document.body.classList.add('fp-view');
       if (dom.fpBtn) dom.fpBtn.textContent = fpBtnText();
       showMsg('First person',
-        'A/D aim · W/S power · Q/E or drag to orbit after the shot · Space/Shoot to play', 4200);
+        'A/D aim · W/S power · Shift spin · Ctrl slow · V observation view · Space/Shoot to play', 4200);
     } else {
       G.fpView = false;
       if (R3D && R3D.setFirstPerson) R3D.setFirstPerson(false);
@@ -4452,14 +4466,14 @@
   // ================================================================
   function setGuideMode(mode) {
     G.guideMode = C.clamp(mode | 0, 0, 4);
-    try { localStorage.setItem('snk.guide2', String(G.guideMode)); } catch (_) {}
+    try { localStorage.setItem('snk.guide3', String(G.guideMode)); } catch (_) {}
     if (dom.guideSelect) dom.guideSelect.value = String(G.guideMode);
   }
 
   if (dom.guideSelect) {
     let saved = 4;
     try {
-      const v = localStorage.getItem('snk.guide2');
+      const v = localStorage.getItem('snk.guide3');
       if (v !== null) saved = C.clamp(parseInt(v, 10) || 0, 0, 4);
     } catch (_) {}
     setGuideMode(saved);
