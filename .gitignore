@@ -3,3 +3,10 @@ Desktop.ini
 .DS_Store
 _tmp/
 *.log
+
+# local work dirs / snapshots
+backup/
+dist/
+tmp/
+index.original.html
+screenshot.jpg
