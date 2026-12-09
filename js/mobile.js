@@ -194,6 +194,7 @@
     let holdDir = null;
     const step = () => {
       if (!holdDir || !SNK.game || !SNK.game.moveCueBallStep) return;
+      if (SNK.game.suspendPlacementFollow) SNK.game.suspendPlacementFollow();
       const v = holdDir === 'up' ? { x: 0, y: -3 } :
         holdDir === 'down' ? { x: 0, y: 3 } :
         holdDir === 'left' ? { x: -3, y: 0 } : { x: 3, y: 0 };

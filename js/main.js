@@ -27,6 +27,12 @@
   let use3d = false;
   let orbitView = false;      // 人类主动进入 3D 轨道视角（第九轮）
   let orbitAimPrev = false;   // 轨道视角下是否显示瞄准光标（第十轮）
+  // 摆球时：一旦用键盘/D-pad 移动，暂停“跟随光标”，
+  // 直到鼠标主动移动一段距离才恢复，避免鼠标微抖把球拽回去。
+  let placingKeyboardMode = false;
+  let placingMouseAnchor = null;
+  let placingLastClient = { x: 0, y: 0 };
+
   const R3D = C.render3d;
   // ?flat=1 强制 2D（3D 万一在某个机器上出问题，有个后路）
   const force2d = location.search.indexOf('flat') >= 0;
@@ -504,6 +510,7 @@
     const poolMode = (G.gameMode === 'eightball' || G.gameMode === 'nineball');
     document.body.classList.toggle('pool-mode', poolMode);
     document.body.classList.toggle('placing', G.state === 'placing');
+    if (G.state !== 'placing') { placingKeyboardMode = false; placingMouseAnchor = null; }
     dom.p1Score.textContent = G.scores[0];
     dom.p2Score.textContent = G.scores[1];
     dom.p1Box.classList.toggle('active', G.currentPlayer === 0 && G.state !== 'over');
@@ -3033,9 +3040,11 @@
   // 拖力度条时不要顺便改瞄准方向——两个控件都压在台面上。
   let powerDragging = false;
 
+
   canvas.addEventListener('mousemove', e => {
     const p = cpos(e);
     G.mx = p.x; G.my = p.y;
+    placingLastClient.x = e.clientX; placingLastClient.y = e.clientY;
     if (G.plan) return;
     // 第一人称：鼠标相对移动转方向（点台面锁定后不再转）
     if (G.fpView) {
@@ -3045,6 +3054,17 @@
         if (dx) G.aimAngle = C.normAngle(G.aimAngle + dx * 0.0026);
       } else if (G.state === 'placing' && G.cueBall && G.cueBall.isOnTable() &&
                  R3D && R3D.pickTable) {
+        // 键盘刚移动过白球：鼠标要主动走出 30px 才重新接管，
+        // 否则鼠标的 1~2px 抖动会立刻把球拽回光标位置。
+        if (placingKeyboardMode) {
+          if (placingMouseAnchor) {
+            const d = Math.hypot(e.clientX - placingMouseAnchor.x,
+                                 e.clientY - placingMouseAnchor.y);
+            if (d < 30) return;
+          }
+          placingKeyboardMode = false;
+          placingMouseAnchor = null;
+        }
         // 第一人称摆球：白球直接跟随光标，并夹在 D 区/台面内
         const q = R3D.pickTable(e.clientX, e.clientY);
         if (q) placeCueBallAt(q.x, q.y);
@@ -3197,6 +3217,8 @@
         return;
       }
       if (G.state === 'placing') {
+        placingKeyboardMode = false;
+        placingMouseAnchor = null;
         const q = (R3D && R3D.pickTable) ? R3D.pickTable(e.touches[0].clientX, e.touches[0].clientY) : null;
         if (q) placeCueBallAt(q.x, q.y);
         G.draggingCueBall = true;
@@ -3608,6 +3630,8 @@
       if (keyRight) dx += s;
       if (dx || dy) {
         e.preventDefault();
+        placingKeyboardMode = true;
+        placingMouseAnchor = { x: placingLastClient.x, y: placingLastClient.y };
         moveCueBallStep(dx, dy);
         return;
       }
@@ -3707,6 +3731,11 @@
     G.mx = p.x; G.my = p.y;
     G.ballsVersion++;
     return true;
+  }
+
+  function suspendPlacementFollow() {
+    placingKeyboardMode = true;
+    placingMouseAnchor = { x: placingLastClient.x, y: placingLastClient.y };
   }
 
   function moveCueBallStep(dx, dy) {
@@ -4687,6 +4716,7 @@
     is3d: function () { return use3d; },
     updatePowerDisplay: updatePowerDisplay,
     moveCueBallStep: moveCueBallStep,
+    suspendPlacementFollow: suspendPlacementFollow,
     confirmPlacement: confirmPlacement,
     spectate: spectate,
     toggleUiHidden: toggleUiHidden,
