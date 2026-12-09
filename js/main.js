@@ -2766,6 +2766,7 @@
   const MAX_FRAME_MS = 100;         // 切标签页/断点回来时，别补跑几秒的物理
   const MAX_CATCHUP_STEPS = 8;      // 4× 速度 + 30 fps 正好 8 步
   let lastFrameMs = performance.now();
+  let aimHoldDir = 0, aimHoldT = 0;
   let physAccMs = 0;
 
   function loop(ts) {
@@ -2793,6 +2794,32 @@
 
     // 出杆动画走真实时间（不跟 0.5×~4× 缩放）
     if (G.state === 'stroking') updateStroke(dtMs);
+
+    // 按住横向键：指数加速瞄准。F 慢速 0.01→0.10°/帧；
+    // 正常 0.05→0.25°/帧；时间常数 0.9s，像 log 一样先快后慢地逼近上限。
+    let aimDir = 0;
+    if (G.keysPressed['a'] || G.keysPressed['A'] || G.keysPressed['h'] || G.keysPressed['H'] ||
+        G.keysPressed['ArrowLeft']) aimDir -= 1;
+    if (G.keysPressed['d'] || G.keysPressed['D'] || G.keysPressed['l'] || G.keysPressed['L'] ||
+        G.keysPressed['ArrowRight']) aimDir += 1;
+    if (aimDir !== aimHoldDir) { aimHoldDir = aimDir; aimHoldT = 0; }
+    const aimShift = !!G.keysPressed['Shift'];
+    const aimCtrl = !!(G.keysPressed['Control'] || G.keysPressed['Meta']);
+    if (aimDir && !aimShift) {
+      if (G.state === 'aim' && humanTurn() && !G.fpObserve &&
+          G.cueBall && G.cueBall.isOnTable()) {
+        aimHoldT += dtMs / 1000;
+        const slow = G.preciseMode || aimCtrl;
+        const minD = slow ? C.AIM_RAMP_SLOW_MIN : C.AIM_RAMP_MIN;
+        const maxD = slow ? C.AIM_RAMP_SLOW_MAX : C.AIM_RAMP_MAX;
+        const k = 1 - Math.exp(-aimHoldT / C.AIM_RAMP_TAU);
+        const stepDeg = minD + (maxD - minD) * k;
+        G.aimAngle = C.normAngle(G.aimAngle + aimDir * stepDeg * Math.PI / 180 * (dtMs / (1000 / 60)));
+        setAimLock(true);
+      }
+    } else {
+      aimHoldT = 0;
+    }
 
     // 按住方向键持续调力度（瞄准状态一直有效）。按 60Hz 的步长折算成真实时间，
     // 这样 170Hz 屏幕上不会变成 3 倍速。
@@ -3552,6 +3579,7 @@
     if ((e.key === 'f' || e.key === 'F') && !e.repeat) {
       e.preventDefault();
       G.preciseMode = !G.preciseMode;
+      aimHoldT = 0;
       document.body.classList.toggle('precise-mode', G.preciseMode);
       showMsg('Precision', G.preciseMode
         ? 'Slow mode · aim/power move in fine steps'
@@ -3623,10 +3651,9 @@
         if (keyDown) { G.spinY = C.clamp(G.spinY - sp, -C.SPIN_MAX, C.SPIN_MAX); used = true; }
         if (used) { e.preventDefault(); return; }
       }
-      // 横向：普通 0.25°/次；Ctrl 慢速 0.05°/次
+      // 横向方向由 loop() 按按住时长加速处理，这里只阻止页面滚动
       if (keyLeft || keyRight) {
         e.preventDefault();
-        nudgeAim(keyLeft ? -1 : 1, (ctrl || G.preciseMode) ? C.AIM_STEP_SLOW : C.AIM_STEP_COARSE);
         return;
       }
       // 纵向：力度由 loop() 按按住状态连续推进，这里只阻止页面滚动

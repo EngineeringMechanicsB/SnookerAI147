@@ -16,6 +16,8 @@
 - Unified keys: WASD, HJKL and arrows are equivalent. Aim with horizontal keys, power with vertical keys, `F` toggles slow
   precision, Shift applies spin, Ctrl+Shift+↑/↓ (or Shift+PageUp/PageDown)
   controls cue pitch. Q/E shortcuts removed.
+- Held aim keys now accelerate exponentially; slow mode ramps from 0.01 to
+  0.10° per 60 Hz step, normal from 0.05 to 0.25° (`F` toggles).
 - First person: V toggles shot view and 1.80 m observation view; in observation
   horizontal keys orbit and vertical keys raise/lower the camera (top view at
   the top).

@@ -53,6 +53,7 @@ Mobile landscape demo:
   needed, and rises to 1.80 m after the shot for a manual orbit around the table.
   The room includes a bar, shelves, bottles, lamps, pictures, a clock, a dartboard
   and a working leaderboard.
+- **Held-key acceleration** — aim keys start slow and ramp up logarithmically: slow mode 0.01→0.10° per 60 Hz step, normal 0.05→0.25°; `F` toggles the curves.
 - **Fade + fan aiming guide** (default) — the cue-ball path fades out after at
   most 2.8 m; the first contacted ball shows a direction fan whose width narrows
   as the ball's resulting speed increases. The older guide modes remain available.
@@ -78,7 +79,7 @@ Mobile landscape demo:
 | Fine-tune aim | Mouse wheel, `Shift+←/→`, or the arrow buttons |
 | Adjust aim | `A`/`D`, `H`/`L`, or `←`/`→` |
 | Power up/down | `W`/`S`, `J`/`K`, or `↑`/`↓` |
-| Slow precision | `F` toggles normal / slow mode (`Ctrl` also slows on browser-safe keys) |
+| Slow precision | `F` toggles normal / slow mode (`Ctrl` also slows on browser-safe keys); holding a direction key accelerates |
 | Side spin | `Shift` + horizontal key |
 | Top/back spin | `Shift` + vertical key |
 | Cue pitch | `Ctrl+Shift+↑/↓` or `Shift+PageUp/PageDown` |

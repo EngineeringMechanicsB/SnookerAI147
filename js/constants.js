@@ -253,6 +253,12 @@
 
   // 瞄准微调步长（弧度）。粗调 0.05°，精调 0.001°（[ / ] 或 Shift+滚轮）。
   SNK.AIM_STEP_COARSE = 0.25 * Math.PI / 180;   // 普通方向键：0.25°/次
+  // 按住方向键的加速曲线（每 60Hz 步长的角度，指数逼近上限）
+  SNK.AIM_RAMP_SLOW_MIN = 0.01;                 // F 慢速起步 0.01°/帧
+  SNK.AIM_RAMP_SLOW_MAX = 0.10;                 // F 慢速按住上限 0.10°/帧
+  SNK.AIM_RAMP_MIN = 0.05;                      // 正常起步 0.05°/帧
+  SNK.AIM_RAMP_MAX = 0.25;                      // 正常按住上限 0.25°/帧
+  SNK.AIM_RAMP_TAU = 0.9;                       // 时间常数（秒）
   SNK.AIM_STEP_SLOW = 0.05 * Math.PI / 180;    // Ctrl：慢速精准
   SNK.AIM_STEP_FINE = 0.001 * Math.PI / 180;   // [ / ] 极精调
   SNK.PITCH_KEY_STEP = 1;                       // Ctrl+Shift+纵向键：1°/次
