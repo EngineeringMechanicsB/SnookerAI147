@@ -185,6 +185,8 @@
 
   // ---------- 可复用对象 ----------
   const ballMesh = [];         // 按索引复用，球数变化时重建
+  const potAnims = [];         // 落袋下坠动画（视觉层，不影响物理）
+  const POT_DROP_S = 0.35;
   const matCache = {};
   // 球滚动：把物理层 wx/wy/wz 转成世界空间四元数增量
   const ballSpinQ = new THREE.Quaternion();
@@ -3929,7 +3931,7 @@
       new THREE.CylinderGeometry(26, 78, 66, 24, 1, true), shadeMat
     );
     shade.position.y = shadeY;
-    shade.castShadow = true;
+    shade.castShadow = false;
     vis.add(shade);
 
     // 朝下的发光面片：灯看着是亮的
@@ -3988,6 +3990,91 @@
     scene.add(m);
     ballMesh[i] = m;
     return m;
+  }
+
+  // ---- 落袋动画：球落进袋口，下沉 + 缩小 + 淡出 ----
+  // 物理层在 potBall() 里把球标成 !isOnTable()，并（真实对局里）通过
+  // ev.pottedBalls 把球对象和捕获点交给 main.js。这里只做视觉，不改物理。
+  function ballBaseMat(b) {
+    const col = C.COL[b.label] || '#cccccc';
+    return (C.isPoolLabel && C.isPoolLabel(b.label))
+      ? poolBallMat(b.label)
+      : meshMat(col, b.label === 'white' ? 0.12 : 0.14, 0.05);
+  }
+
+  function nearestPocket(x, y) {
+    let best = C.pockets[0], bd = Infinity;
+    for (let i = 0; i < C.pockets.length; i++) {
+      const p = C.pockets[i];
+      const dx = x - p.x, dy = y - p.y;
+      const d = dx * dx + dy * dy;
+      if (d < bd) { bd = d; best = p; }
+    }
+    return best;
+  }
+
+  function finishPotAnim(a, hide) {
+    if (a.mesh) {
+      a.mesh.material = a.base;
+      a.mesh.scale.setScalar(1);
+      a.mesh.castShadow = true;
+      if (hide) a.mesh.visible = false;
+    }
+    if (a.fade) { a.fade.dispose(); a.fade = null; }
+  }
+
+  function startPotAnim(idx, ball, x, y) {
+    if (!ball) return;
+    const m = ensureBall(idx);
+    for (let i = potAnims.length - 1; i >= 0; i--) {
+      if (potAnims[i].ball === ball) {
+        finishPotAnim(potAnims[i], true);
+        potAnims.splice(i, 1);
+      }
+    }
+    const base = ballBaseMat(ball);
+    const fade = base.clone();
+    fade.transparent = true;
+    fade.opacity = 1;
+    m.material = fade;
+    m.visible = true;
+    m.castShadow = false;
+    m.scale.setScalar(1);
+    const pk = nearestPocket(x, y);
+    const a = {
+      ball: ball, mesh: m, base: base, fade: fade, t: 0,
+      x0: X(x), z0: Z(y), x1: X(pk.x), z1: Z(pk.y),
+      y0: BALL_R + 0.05, y1: -BALL_R * 2.4,
+    };
+    m.position.set(a.x0, a.y0, a.z0);
+    potAnims.push(a);
+  }
+
+  function updatePotAnims(dt, balls) {
+    for (let i = potAnims.length - 1; i >= 0; i--) {
+      const a = potAnims[i];
+      // 换局/抢黑/读档会替换球对象：旧动画立即取消，别留在场上
+      if (balls.indexOf(a.ball) < 0) {
+        finishPotAnim(a, true);
+        potAnims.splice(i, 1);
+        continue;
+      }
+      a.t += dt;
+      const u = Math.min(1, a.t / POT_DROP_S);
+      const e = u * u * (3 - 2 * u);       // 水平缓入缓出
+      const sink = u * u;                  // 竖直自由落体感
+      a.mesh.position.set(
+        a.x0 + (a.x1 - a.x0) * e,
+        a.y0 + (a.y1 - a.y0) * sink,
+        a.z0 + (a.z1 - a.z0) * e
+      );
+      a.mesh.scale.setScalar(1 - 0.35 * e);
+      a.fade.opacity = 1 - 0.9 * e;
+      if (u >= 1) {
+        finishPotAnim(a, true);
+        potAnims.splice(i, 1);
+      }
+    }
   }
 
   function buildCue() {
@@ -4729,6 +4816,8 @@
   // 回到本局的起始机位：正交俯视 + 重置巡游计时。
   // 每开一局都会调（main.js 的 resetGame 里）—— 所以"进入对战 = 俯视图"是硬保证。
   function resetView() {
+    for (let i = potAnims.length - 1; i >= 0; i--) finishPotAnim(potAnims[i], true);
+    potAnims.length = 0;
     perspCam = false;
     cineOn = false;
     orbDamp = 0.0015;
@@ -5432,11 +5521,21 @@
     if (!ready) return;
     const dt = frameDt();
     const balls = view.balls;
+    updatePotAnims(dt, balls);
+    const potEvents = view.potEvents || [];
+    for (let i = 0; i < potEvents.length; i++) {
+      const pe = potEvents[i];
+      const idx = balls.indexOf(pe.ball);
+      if (idx >= 0) startPotAnim(idx, pe.ball, pe.x, pe.y);
+    }
+    const animating = new Set();
+    for (let i = 0; i < potAnims.length; i++) animating.add(potAnims[i].ball);
 
     // ---- 球 ----
     for (let i = 0; i < balls.length; i++) {
       const m = ensureBall(i);
       const b = balls[i];
+      if (animating.has(b)) continue;      // 正在落袋，别被普通同步覆盖
       // 球数变少（抢黑/复位）时多出来的 mesh 要藏掉
       const col = C.COL[b.label] || '#cccccc';
       const mat = (C.isPoolLabel && C.isPoolLabel(b.label))

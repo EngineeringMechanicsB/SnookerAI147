@@ -229,6 +229,9 @@
     b.sx = 0; b.sy = 0;
     b.px = b.x; b.py = b.y;
     ev.potted.push(b.label);
+    // 视觉层用的旁路：只有真实对局的 ev 带这个数组；sim/AI 的 ev 没有，
+    // 所以不影响搜索和跑分。记录球对象 + 捕获点，供落袋动画使用。
+    if (ev.pottedBalls) ev.pottedBalls.push(b);
     return true;
   }
 

@@ -310,6 +310,8 @@
     return Math.max(60, Math.round(delayFor(base, level) * jitter));
   }
 
+  const potFxQueue = [];   // 真实落袋事件队列（只给 3D 落袋动画用）
+
   const live = {           // 本杆的实时事件累积
     potted: [],
     firstContact: null,
@@ -1575,6 +1577,7 @@
     if (R3D && R3D.redealDecor) R3D.redealDecor();
     if (G.gameMode === 'classic') C.separateBalls(G.balls);
     G.ballsVersion++;
+    potFxQueue.length = 0;
     resetAimToDefault();
 
     if (G.gameMode === 'eightball') {
@@ -1913,11 +1916,12 @@
   // audioOn 是**唯一**打开音效事件采集的开关。AI 搜索（sim.js）和跑分工具
   // 自己造 ev，不带这个字段 → 物理里那两处 `if (ev.audioOn)` 走 falsy 分支，
   // 一次数组 push 都不会发生。tools/bench.js 的数字不变就是这条设计的证明。
-  const ev = { potted: [], firstContact: null, bounces: 0, cueBall: null,
-               audioOn: true, hits: [], cushions: [] };
+  const ev = { potted: [], pottedBalls: [], firstContact: null, bounces: 0,
+               cueBall: null, audioOn: true, hits: [], cushions: [] };
 
   function tickPhysics() {
     ev.potted = [];
+    ev.pottedBalls = [];
     ev.firstContact = null;
     ev.bounces = 0;
     ev.cueBall = G.cueBall;
@@ -1925,6 +1929,13 @@
     ev.cushions = [];
 
     const moving = C.stepWorld(G.balls, ev);
+
+    // 落袋事件必须在 onSettled() 复位彩球之前抓下来：
+    // 复位会立刻把同一颗球 reset() 回点位，等渲染帧再查 isOnTable() 就晚了。
+    for (let i = 0; i < ev.pottedBalls.length; i++) {
+      const b = ev.pottedBalls[i];
+      potFxQueue.push({ ball: b, x: b.x, y: b.y, label: b.label });
+    }
 
     // 当帧的碰撞翻成声音（撞球 / 撞库 / 进袋）
     if (SNK.bgm && SNK.bgm.audible()) SNK.bgm.shot(ev);
@@ -2787,6 +2798,7 @@
   function render() {
     ctx.clearRect(0, 0, C.W, C.H);
     const effSpin = effectiveSpin();
+    const potEvents = potFxQueue.splice(0);
 
     // 3D 模式：台面/球/球杆全交给 three.js，#gc 只当透明输入层
     if (use3d) {
@@ -2812,6 +2824,7 @@
         trailTime: G.trailTime,
         firstContact: live.firstContactBall,
         onLabel: (G.state === 'over') ? null : R.ballOn(publicState(), G.balls).label,
+        potEvents: potEvents,
       });
       return;
     }
