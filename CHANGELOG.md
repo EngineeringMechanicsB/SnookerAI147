@@ -2,6 +2,61 @@
 
 [English](CHANGELOG.md) | [简体中文](CHANGELOG.zh-CN.md)
 
+## 2026-12-10 — first-person feel, sound menu, random room
+
+- First person rewritten: after a shot the camera no longer jumps to an orbit
+  around the table. It rises in place to 2.00 m over 0.62 s; while balls move
+  the position and height stay fixed and only yaw/pitch turn to keep the cue
+  ball inside the central 70% of frame; after the balls stop you can look
+  around from the same spot, and the next shot eases back behind the cue ball.
+- Aim-time look-around: hold the D-pad centre `Fine` on mobile and drag, or
+  press `B` on desktop. Yaw and eye height (1.10–2.00 m) change, the shot angle
+  does not; releasing springs back. A tap on `Fine` still toggles precision.
+- Mobile HUD adds a `1P` quick button; first person confirmed in 8-ball/9-ball.
+- Pot drop animation duration follows entry speed (0.16–0.48 s).
+- Sound unified into one submenu: HUD “Sound” opens the master tab, the piano
+  opens music, the window opens ambience. Separate music/ambience volumes,
+  repeat-one / in-order / shuffle, and per-source toggles for city hum, room
+  voices, traffic, horns and sirens. Default ambience is 65% of the old level.
+- Car horn rebuilt as a dual-tone horn (≈400 + 500 Hz) with harmonics,
+  distance low-pass and a slight pitch fall. Piano voice now uses five
+  inharmonic partials with independent decays and velocity brightness.
+- Click the cue rack to open table setup (snooker / 8-ball / 9-ball + both
+  seats); seat choices survive the 8/9-ball reload via localStorage.
+- Back-bar shelves re-dealt every game with bottles, glasses, fruit and a few
+  fallen bottles, slot-spaced to avoid clipping. Table heights (295–329) and
+  chair seat heights (166–214) are random; tabletop props follow the real top.
+- Wall art re-dealt every game: 5–9 frames, nine procedural styles (posters,
+  newspaper, monochrome photo, cue ad, schedule, Bauhaus, starry night, etc.),
+  random frame size and position.
+- Sconces get a real short-range PointLight plus a wall glow sprite. Curtains
+  moved clear of the window frame; glasses/bottles lifted 0.7 px to stop
+  z-fighting flicker.
+- BGM expanded to 20 tracks: Satie Gymnopédie No.2/3, Gnossienne No.2/3 and
+  Chopin Nocturne Op.9 No.1.
+- Tutorial copy rewritten in a pool-hall regular’s voice; menu copy shortened.
+- Mobile keeps its layout when switching to 8/9-ball; first person adds a
+  “Free 3D view” button and can poke scene props while looking around.
+- Ambience page gains a round time knob (clock/sun/half-moon/moon). The music
+  page is now a player: track list above, play/mode/volume below, no clipping
+  by the close button in landscape.
+- Siren restored to a two-tone hi-lo variant; ball impact gets a 3–7 kHz
+  contact transient while still scaling with collision speed.
+- Ceiling, wall and bar lamps now use downward spot cones with shade caps, so
+  light no longer spills onto the ceiling.
+- Glasses, bottles, fruit, plates, ashtrays and candles can be clicked to
+  wobble; new candles have a flickering flame and a small warm light.
+- Mobile first person in non-shot turns restores left/right orbit around the
+  table and up/down height control; `Fine` works as a joystick in all FP modes,
+  with double the horizontal sensitivity.
+- Piano opens music only, window opens ambience only; HUD “Sound” still shows
+  all tabs. A persistent mobile `3D` button jumps straight to free view.
+- Ball impact is about 25% quieter, with the modal base lowered to
+  1.45–1.80 kHz and a 92–420 Hz body layer plus a low-pass thump.
+- The camera hides a pendant lamp’s visible parts when it gets within 380 px;
+  the spotlight keeps lighting the table.
+- Local JS/CSS URLs carry `?v=20261210f` to defeat mobile browser caching.
+
 ## 2026-12-09 — room, music and camera pass
 
 - Window rebuilt as a 2×2 frosted-glass mosaic: procedural day/night sky,

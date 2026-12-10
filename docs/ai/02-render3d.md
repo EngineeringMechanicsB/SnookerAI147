@@ -40,14 +40,24 @@ function Z(y) { return y - H / 2; }   // 游戏 y → three 世界 z
 |---|---|
 | `camOrtho` | 2D/3D 顶视，正交，`position (0,1400,0)` |
 | `camPersp` | 3D 环绕；`orb` 用 az/pol/dist/target 阻尼 |
-| `camFP` | 第一人称；`fpOrb` 控制观察环视 |
+| `camFP` | 第一人称；`fpMode` 状态机（aim/rise/track/free/return） |
 | `camShot` / `camBlend` | 出杆/观战镜头插值 |
 
 关键函数：
 
 - `updateOrb(dt)`：把 `orb.cur` 逼近 `orb.tgt`，算 `camPersp.position`。
-- `updateFirstPerson(dt, view)`：`view.fpAim` 时贴白球后方；否则 1.80m 环视。
-- `firstPersonOrbit/Zoom/Azimuth/Elevate`：外部控制观察视角。
+- `updateFirstPerson(dt, view)`：第一人称状态机。
+  - `aim`：白球后方 45cm（架杆 75cm），眼高 1.10m；`fpLookYaw/fpLookLift`
+    让玩家原地转头/升降，出杆角不变，松手弹回。
+  - 击球后 `rise`：0.62s 内原地升到 2.00m，X/Z 与朝向不动。
+  - `track`：球在动时相机位置/高度固定，只转 yaw/pitch，把母球留在
+    画面中央 70%（`FP_TRACK_X/Y`，带 0.52 回滞）。
+  - `free`：停球后原地自由环视；此时按方向键/拖动 `Fine` 会进入
+    `fpOrbitMode`，绕球台转（左右）和升降（上下），半径/方位取当前机位，先不跳。
+  - `return`：下一杆 0.42s 降回瞄准位。
+  - 灵敏度 `FP_SENS=0.011`（旧版 0.0055 的两倍），`FP_VERT=1.8`。
+- `firstPersonLookStart/Move/End/Toggle`：瞄准时原地看；手机按住 Fine 拖动，
+  电脑 `B` 切换。`firstPersonOrbit/Zoom/Azimuth/Elevate` 保留给自由环视。
 - `clampCameraToRoom(cam)`：**相机碰撞球**。墙、地板、吧台盒、钢琴圆柱、
   `cafeColliders` 圆桌；天花板**故意不封顶**，因为竖屏全屏俯拍需要相机在屋顶上方。
   改它时注意先推家具、再夹墙，否则会被推回墙外。
@@ -139,7 +149,7 @@ buildEnvironment();   // PMREMGenerator.fromEquirectangular
 - `scene.environment` 让 `MeshStandardMaterial`（球、酒杯、钢琴漆面、黄铜）
   有高光反射。
 - 吊灯灯泡用 `MeshBasicMaterial` 的 >1 颜色（`2.4,2.1,1.7`）喂 ACES；
-  蜡烛/灯泡 `emissiveIntensity = 2.0`。
+  蜡烛火苗用暖色 `MeshBasicMaterial`，亮度靠颜色本身，不走 emissive。
 - 项目没有 `EffectComposer`/`UnrealBloomPass`（three r149 vendor 只有核心库）。
   想加 bloom 必须自己实现后处理或引入 addon，会破坏零依赖约束；先问需求。
 
@@ -160,6 +170,22 @@ buildEnvironment();   // PMREMGenerator.fromEquirectangular
 - 地上有 55% 概率一个倒下的空瓶（避开椅子角度）。
 - `cafeColliders` 记录桌面圆（r=205），供相机碰撞用；重建时清空。
 - 吧台上也补随机杯瓶/烟灰缸（`x=-1020/-930/1080/1180` 附近）。
+- **桌椅高度**：每张圆桌 `topY 295–329`，每把椅子 `seatH 166–214`；
+  桌面物件必须用 `table.userData.topY + 9.7`，不能写死 310。
+- **后吧台酒架**：`buildSideFurniture()` 只记录 `barShelfSpec`；真正的
+  瓶/杯/水果/横倒瓶由 `buildBarProps()` 每局重建。它用的是**共享**
+  geometry/material，清空时只能 `barPropRoot.clear()`，绝不能
+  `disposeGroup`，否则下一局瓶子全黑/消失。
+- **墙面挂画**：`buildWallArt()` 每局随机 5–9 幅，9 种程序化纹理
+  （147、LATE SESSION、规则牌、报纸、黑白照片、球杆广告、赛程、包豪斯、
+  星空）。固定钟/日历/门/飞镖只建一次（`wallExtrasBuilt`），不能跟着重刷。
+- **壁灯/吧台灯**：用向下的 SpotLight（不是 PointLight）+ additive 光斑；
+  吊灯灯罩加了顶盖，光不会打到天花板上。低画质仍保留，只是别再加更多灯。
+- **相机/灯碰撞**：`lampColliders` 记录三盏吊灯的球体（r=380），
+  `updateLampOcclusion(lastRenderCamera)` 每帧隐藏相机附近那盏灯的可见部分；
+  SpotLight 不隐藏，所以台面照度不变。
+- **蜡烛**：`makeCandle()` 每局随机放在 0–2 张桌上，火苗在 `candleFlames`，
+  微光在 `flickerLights`；重建时两者都要清旧的（`candle:true` 标记）。
 
 **加新小物件**：
 1. 在 `buildCafeSet` 内写 `makeXxx()`，返回 Group，原点在底部；
@@ -189,9 +215,17 @@ buildEnvironment();   // PMREMGenerator.fromEquirectangular
   `registerInteractable(...,'board')`。
 - `main.js` 的 `pokeObject` 分支：
   - `board` → `openBoard(null)`
-  - `piano` → `openSongMenu()`
+  - `piano` → `openSoundMenu('music')`（选曲 + 音乐音量/播放模式）
+  - `window` → `openSoundMenu('amb')`（环境声逐项开关）
+  - `rack` → `openSetupMenu()`（项目 + 双方选手）
   - `calendar` / `clock` → `openCalendar()`
-  - `vase` / `glass` / `lamp` → 轻微晃动动画
+  - `vase` / `glass` / `lamp` / `bottle` / `fruit` / `dish` / `ashtray` /
+    `candle` → 轻微晃动动画
+  - `board`/`piano`/`window`/`rack` 不晃，`pokeObject` 直接返回。
+  - 第一人称自由环视下也走同一套 `pokeObject`（相机用 `camFP`）；
+    `_camera()` 会返回 `camFP` 供测试投影。
+  - 重建 `cafeRoot` / `barPropRoot` 前必须 `pruneInteractables(root)`，
+    否则射线会命中已删除的旧酒杯。
 
 ## 13. 画质
 
@@ -212,6 +246,8 @@ buildEnvironment();   // PMREMGenerator.fromEquirectangular
 - **相机穿墙/穿家具**：确认 `clampCameraToRoom` 在 `lookAt` 之前调用。
 - **竖屏构图被压坏**：不要把相机 y 封在天花板以下；竖屏需要屋顶上方俯拍。
 - **窗帘像平板**：贴图褶皱 + 顶点正弦两层都要有；腰部 `k≈0.42`。
+- **窗帘穿窗框**：窗框盒体占 `wx .. wx+90`；窗帘必须在 `wx+105`，
+  横向中心 `±(ww/2+185)`，别再写回 `+58/+95`。
 - **酒杯液体穿模**：液面只画在杯肚 y≈60 往上；酒瓶液面 < 34（瓶肩以下）。
 - **随机家具重叠**：新物件必须走槽位/半径检查，不要直接随机 x/z。
 - **重建后材质泄漏**：`redealDecor` 里必须 `disposeGroup` 再 `clear`。

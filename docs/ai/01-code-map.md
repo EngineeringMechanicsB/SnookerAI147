@@ -146,8 +146,11 @@ SNK.bgm.resume();                // 必须在用户手势里调用
 - `#stage`：球台区域；`.control-bar`：桌面控制条。
 - 手机：`#mobileSheet`（抽屉）、`#mobileDpad`、`#spinPad`、`#shootBtn`、
   `#mobileMenuBtn`、`#hudToggleBtn`、`#rotateTip`。
-- 弹层：`#summaryOverlay`、`#boardOverlay`、`#songOverlay`、`#calendarOverlay`、
+- 弹层：`#summaryOverlay`、`#boardOverlay`、`#songOverlay`（声音三页）、
+  `#setupOverlay`（球杆架对局设置）、`#calendarOverlay`、
   `#tutorialOverlay`、`#replayOverlay`。
+- 声音状态：`localStorage['snk.audio.v2']`；座位：`localStorage['snk.seats']`
+  （8/9 球重载后恢复选手）。
 - 状态行：`#statusLine`、`#statusMain`、`#statusPrev`。
 
 新增弹层优先复用 `.summary-overlay` / `.summary-card`：手机 CSS 已经处理了

@@ -69,7 +69,28 @@
   let fpOn = false;                  // 用户显式切换的第一人称模式
   let fpWasAim = true;               // 上一帧是否在瞄准位（用于进入/退出环视的过渡）
   let camFP = null;                  // 第一人称专用透视机
-  let fpOrb = { az: -Math.PI / 2, r: 1000, elev: 0.37 };
+  // 第一人称机位状态。旧版 fpOrb 是"绕球台中心公转"，击球后会瞬移+甩头；
+  // 现在改成：瞄准位 → 原地升高 → 原地转头跟随母球 → 原地自由环视 → 平滑回位。
+  const FP_EYE_AIM = 90;             // 1.10m（台面之上 0.236m）
+  const FP_EYE_HIGH = 433;           // 2.00m
+  const FP_LOOK_MAX = 1.30;          // 原地看：左右最大 ±74°
+  const FP_TRACK_X = 0.70;           // 母球允许的 NDC 边界（画面中央 70%）
+  const FP_TRACK_Y = 0.70;
+  const FP_TRACK_BACK = 0.52;        // 跟随回滞：回到中央 52% 才停
+  let fpMode = 'aim';                // aim | rise | track | free | return
+  let fpViewYaw = -Math.PI / 2;
+  let fpViewPitch = -0.07;
+  let fpRiseT = 0;
+  let fpReturnT = 0;
+  let fpRiseFromY = FP_EYE_AIM;
+  let fpRiseX = 0, fpRiseZ = 0;
+  let fpFocus = new THREE.Vector3(0, 0, 0);
+  let fpTrackBusy = false;
+  let fpOrbitMode = false;           // free 状态下用户主动拖/方向键 → 绕台环视
+  let fpLookYaw = 0, fpLookLift = 0, fpLookHeld = false;
+  let fpNeedInit = false;
+  let fpFov = 52;
+  let fpOrb = { az: -Math.PI / 2, r: 1000, elev: 0.37 };   // 兼容旧测试脚本
   let fpSnap = false;
   let cueBackDist = Infinity;        // 白球身后到库边的距离（px），瞄准机位/架杆用
   let cueRestVisible = false;
@@ -103,6 +124,7 @@
   // 糊在台呢正中，瞄准都看不清。观战（透视）时再放出来。
   // 灯的 SpotLight 不在这里面 —— 它挂在外层 Group 上，见 buildLamp 的注释。
   const lampVis = [];
+  const lampColliders = [];            // { x, y, z, r } 相机靠近灯罩时隐藏整盏灯
   let lampVisOn = true;                 // 当前可见状态，只在变化时改（每帧赋值也行，但不必要）
 
   // ---------- 环境动态元素（第十三轮）----------
@@ -186,7 +208,6 @@
   // ---------- 可复用对象 ----------
   const ballMesh = [];         // 按索引复用，球数变化时重建
   const potAnims = [];         // 落袋下坠动画（视觉层，不影响物理）
-  const POT_DROP_S = 0.35;
   const matCache = {};
   // 球滚动：把物理层 wx/wy/wz 转成世界空间四元数增量
   const ballSpinQ = new THREE.Quaternion();
@@ -1358,11 +1379,19 @@
     return tex;
   }
 
-  // 程序化海报：不做外部图片，画几张台球厅会挂的东西
-  function posterTexture(kind) {
+  // 程序化画框：不做外部图片。9 种风格，每局随机组合。
+  function posterTexture(kind, seed) {
     const cv = document.createElement('canvas');
     cv.width = 512; cv.height = 640;
     const g = cv.getContext('2d');
+    const rnd = (function () {
+      let s = Math.abs(Math.floor((seed == null ? Math.random() * 1e9 : seed * 1000003))) %
+        2147483646 + 1;
+      return function () {
+        s = (s * 16807) % 2147483647;
+        return (s - 1) / 2147483646;
+      };
+    })();
     if (kind === 0) {
       g.fillStyle = '#101a13'; g.fillRect(0, 0, 512, 640);
       g.fillStyle = '#d8b25a'; g.font = 'bold 120px serif';
@@ -1389,71 +1418,200 @@
       g.fillText('LATE', 256, 470); g.fillText('SESSION', 256, 535);
       g.font = '22px sans-serif'; g.fillStyle = '#c8a45a';
       g.fillText('EVERY FRIDAY · 9 PM', 256, 590);
-    } else {
+    } else if (kind === 2) {
       g.fillStyle = '#162019'; g.fillRect(0, 0, 512, 640);
       g.strokeStyle = '#8aa07a'; g.lineWidth = 4;
       g.strokeRect(34, 34, 444, 572);
       g.fillStyle = '#e8e2cf'; g.textAlign = 'center';
       g.font = 'bold 40px serif';
-      g.fillText('TABLE', 256, 180);
-      g.fillText('RULES', 256, 230);
+      g.fillText('TABLE', 256, 180); g.fillText('RULES', 256, 230);
       g.font = '22px serif'; g.fillStyle = '#b8c4ad';
       const lines = ['Red first', 'Then colour', 'Call the pocket', 'Chalk is free'];
       for (let i = 0; i < lines.length; i++) g.fillText(lines[i], 256, 320 + i * 54);
+    } else if (kind === 3) {
+      // 报纸头版
+      g.fillStyle = '#e8e2d2'; g.fillRect(0, 0, 512, 640);
+      g.fillStyle = '#1a1a1a'; g.textAlign = 'center';
+      g.font = 'bold 54px serif'; g.fillText('THE BREAK', 256, 78);
+      g.font = '17px serif'; g.fillText('SATURDAY EDITION · ' + (2020 + ((rnd() * 6) | 0)), 256, 108);
+      g.fillRect(26, 126, 460, 3);
+      g.font = 'bold 34px serif'; g.textAlign = 'left';
+      g.fillText('LOCAL PLAYER', 30, 178); g.fillText('CLEARS THE TABLE', 30, 216);
+      for (let c = 0; c < 3; c++) {
+        for (let i = 0; i < 16; i++) {
+          g.fillStyle = 'rgba(30,30,30,' + (0.22 + rnd() * 0.3) + ')';
+          g.fillRect(30 + c * 158, 258 + i * 21, 130 - rnd() * 24, 8);
+        }
+      }
+      g.strokeStyle = '#555'; g.lineWidth = 1;
+      for (let c = 1; c < 3; c++) { g.beginPath(); g.moveTo(26 + c * 158, 250); g.lineTo(26 + c * 158, 610); g.stroke(); }
+    } else if (kind === 4) {
+      // 黑白比赛照片感：浅色卡纸边 + 亮一点的球台，不要整幅黑成一块板
+      g.fillStyle = '#2a2a28'; g.fillRect(0, 0, 512, 640);
+      const gr = g.createRadialGradient(256, 300, 20, 256, 300, 320);
+      gr.addColorStop(0, 'rgba(225,225,220,0.85)');
+      gr.addColorStop(0.52, 'rgba(140,140,135,0.45)');
+      gr.addColorStop(1, 'rgba(20,20,20,0.92)');
+      g.fillStyle = gr; g.fillRect(0, 0, 512, 640);
+      // 球台
+      g.fillStyle = 'rgba(55,55,52,0.9)';
+      g.fillRect(40, 360, 432, 210);
+      g.strokeStyle = 'rgba(200,200,195,0.55)'; g.lineWidth = 4;
+      g.strokeRect(40, 360, 432, 210);
+      g.fillStyle = 'rgba(8,8,8,0.92)';
+      g.beginPath(); g.ellipse(210, 430, 62, 132, 0, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(212, 268, 46, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = 'rgba(240,240,235,0.85)'; g.lineWidth = 7;
+      g.beginPath(); g.moveTo(248, 340); g.lineTo(390, 452); g.stroke();
+      g.fillStyle = 'rgba(245,245,240,0.92)';
+      g.beginPath(); g.arc(396, 458, 20, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#e8e2d2'; g.lineWidth = 16;
+      g.strokeRect(8, 8, 496, 624);
+      for (let i = 0; i < 700; i++) {
+        g.fillStyle = 'rgba(255,255,255,' + (rnd() * 0.07) + ')';
+        g.fillRect(rnd() * 512, rnd() * 640, 2, 2);
+      }
+    } else if (kind === 5) {
+      // 球杆广告
+      g.fillStyle = '#1a2433'; g.fillRect(0, 0, 512, 640);
+      g.save(); g.translate(256, 340); g.rotate(-0.55);
+      g.fillStyle = '#c9a45a'; g.fillRect(-260, -8, 520, 16);
+      g.fillStyle = '#e8e2cf'; g.fillRect(-260, -8, 44, 16);
+      g.restore();
+      g.fillStyle = '#ffd93d'; g.textAlign = 'center'; g.font = 'bold 78px sans-serif';
+      g.fillText('POWER', 256, 160); g.fillText('LINE', 256, 236);
+      g.fillStyle = '#9fb4d0'; g.font = '22px sans-serif';
+      g.fillText('ASH · MAPLE · TIP', 256, 560);
+    } else if (kind === 6) {
+      // 赛程 / 冠军榜
+      g.fillStyle = '#0f1a14'; g.fillRect(0, 0, 512, 640);
+      g.fillStyle = '#d8b25a'; g.textAlign = 'center'; g.font = 'bold 40px serif';
+      g.fillText('CLUB FINAL', 256, 72);
+      g.font = '20px serif'; g.fillStyle = '#b8c4ad';
+      g.fillText('FRIDAY · 8 PM', 256, 106);
+      g.textAlign = 'left'; g.font = '18px monospace';
+      const names = ['RONNIE', 'HIGGINS', 'TRUMP', 'DING', 'SELBY', 'JUDD'];
+      for (let i = 0; i < 10; i++) {
+        g.fillStyle = 'rgba(230,235,225,' + (0.95 - i * 0.06) + ')';
+        g.fillText((i + 1) + '  ' + names[(rnd() * names.length) | 0], 60, 180 + i * 42);
+        g.fillStyle = '#d8b25a';
+        g.fillText(String(50 + ((rnd() * 120) | 0)), 400, 180 + i * 42);
+      }
+    } else if (kind === 7) {
+      // 包豪斯几何
+      g.fillStyle = '#e8e2d2'; g.fillRect(0, 0, 512, 640);
+      const cols = ['#c8402a', '#e0a81e', '#1e5a8a', '#1a1a1a', '#d8d2c2'];
+      for (let i = 0; i < 7; i++) {
+        g.fillStyle = cols[(rnd() * cols.length) | 0];
+        if (rnd() < 0.5) {
+          g.fillRect(rnd() * 380, rnd() * 500, 60 + rnd() * 160, 60 + rnd() * 160);
+        } else {
+          g.beginPath(); g.arc(80 + rnd() * 350, 80 + rnd() * 480, 30 + rnd() * 90, 0, Math.PI * 2); g.fill();
+        }
+      }
+      g.strokeStyle = '#1a1a1a'; g.lineWidth = 2;
+      for (let i = 1; i < 6; i++) { g.beginPath(); g.moveTo(0, i * 106); g.lineTo(512, i * 106); g.stroke(); }
+    } else {
+      // 程序化“星空”：深蓝底 + 漩涡 + 星点（致敬风格，不是复制名画）
+      g.fillStyle = '#0d1a33'; g.fillRect(0, 0, 512, 640);
+      for (let i = 0; i < 34; i++) {
+        g.strokeStyle = 'rgba(' + (60 + rnd() * 120 | 0) + ',' +
+          (100 + rnd() * 100 | 0) + ',' + (180 + rnd() * 70 | 0) + ',' + (0.16 + rnd() * 0.3) + ')';
+        g.lineWidth = 3 + rnd() * 7;
+        g.beginPath();
+        const cx = rnd() * 512, cy = rnd() * 640, r = 18 + rnd() * 90;
+        for (let a = 0; a < Math.PI * 2; a += 0.16) {
+          const rr = r * (0.55 + 0.45 * Math.sin(a * 3 + i));
+          const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr;
+          if (a === 0) g.moveTo(x, y); else g.lineTo(x, y);
+        }
+        g.stroke();
+      }
+      for (let i = 0; i < 160; i++) {
+        g.fillStyle = 'rgba(255,240,200,' + (0.3 + rnd() * 0.7) + ')';
+        const r = rnd() * 2.2;
+        g.beginPath(); g.arc(rnd() * 512, rnd() * 640, r, 0, Math.PI * 2); g.fill();
+      }
+      g.fillStyle = 'rgba(240,220,120,0.85)';
+      g.beginPath(); g.arc(410, 130, 34, 0, Math.PI * 2); g.fill();
     }
     const tex = new THREE.CanvasTexture(cv);
     tex.encoding = THREE.sRGBEncoding;
     return tex;
   }
 
+  let artRoot = null;
+  let artSpec = [];
+  let artArgs = null;
+  let wallExtrasBuilt = false;
+
   function buildWallArt(wallHX, wallHZ, floorY) {
+    artArgs = { wallHX: wallHX, wallHZ: wallHZ, floorY: floorY };
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x2a1b10, roughness: 0.55 });
     const frameMat2 = new THREE.MeshStandardMaterial({ color: 0x8a6a32, roughness: 0.38, metalness: 0.4 });
+    if (!artRoot) {
+      cafeSeed = (Date.now() % 2147483646) + 1;
+      artRoot = new THREE.Group();
+      scene.add(artRoot);
+    } else {
+      disposeGroup(artRoot);
+      artRoot.clear();
+    }
+    if (!artSpec.length) {
+      // 墙面槽位：避开窗、钢琴、球杆架、挂钟、壁灯；每局只在这些槽位附近抖动。
+      artSpec = [
+        { x: wallHX - 12, y: floorY + 980, z: -900, ry: -Math.PI / 2, w: 320, h: 400, jx: 0, jz: 220 },
+        { x: wallHX - 12, y: floorY + 1020, z: 900, ry: -Math.PI / 2, w: 380, h: 300, jx: 0, jz: 240 },
+        { x: wallHX - 12, y: floorY + 980, z: 1350, ry: -Math.PI / 2, w: 340, h: 260, jx: 0, jz: 160 },
+        { x: -1400, y: floorY + 1010, z: -wallHZ + 12, ry: 0, w: 300, h: 380, jx: 180, jz: 0 },
+        { x: 1400, y: floorY + 990, z: -wallHZ + 12, ry: 0, w: 360, h: 280, jx: 190, jz: 0 },
+        { x: -wallHX + 12, y: floorY + 1010, z: -1750, ry: Math.PI / 2, w: 280, h: 350, jx: 0, jz: 120 },
+        { x: -1900, y: floorY + 1020, z: wallHZ - 12, ry: Math.PI, w: 380, h: 300, jx: 220, jz: 0 },
+        { x: 1900, y: floorY + 1020, z: wallHZ - 12, ry: Math.PI, w: 320, h: 400, jx: 220, jz: 0 },
+      ];
+    }
 
-    function art(x, y, z, ry, w, h, kind, brass) {
+    const count = 5 + ((cafeRand() * 5) | 0);       // 5–9 幅
+    const picked = artSpec.slice();
+    for (let i = picked.length - 1; i > 0; i--) {
+      const j = (cafeRand() * (i + 1)) | 0;
+      const tmp = picked[i]; picked[i] = picked[j]; picked[j] = tmp;
+    }
+    for (let i = 0; i < Math.min(count, picked.length); i++) {
+      const s = picked[i];
+      const k = (cafeRand() * 9) | 0;
+      const sc = 0.82 + cafeRand() * 0.34;
+      const w = s.w * sc, h = s.h * sc;
+      const x = s.x + (cafeRand() - 0.5) * s.jx;
+      const z = s.z + (cafeRand() - 0.5) * s.jz;
       const g = new THREE.Group();
       const frame = new THREE.Mesh(
-        new THREE.BoxGeometry(w + 34, h + 34, 16),
-        brass ? frameMat2 : frameMat
+        new THREE.BoxGeometry(w + 30, h + 30, 15),
+        cafeRand() < 0.3 ? frameMat2 : frameMat
       );
-      frame.castShadow = true;
+      // 挂画在墙上，不参与主光投影；否则窗光会在台呢/地板上投出大黑框。
+      frame.castShadow = false;
       g.add(frame);
       const pic = new THREE.Mesh(
         new THREE.PlaneGeometry(w, h),
-        new THREE.MeshStandardMaterial({ map: posterTexture(kind), roughness: 0.82 })
+        new THREE.MeshStandardMaterial({ map: posterTexture(k, cafeRand() * 9999), roughness: 0.82 })
       );
-      pic.position.z = 9;
+      pic.position.z = 8;
       g.add(pic);
-      g.position.set(x, y, z);
-      g.rotation.y = ry;
-      scene.add(g);
+      g.position.set(x, s.y + (cafeRand() - 0.5) * 90, z);
+      g.rotation.y = s.ry;
+      artRoot.add(g);
     }
 
-    // +X 墙（默认轨道机位的左侧）
-    art(wallHX - 12, floorY + 980, -900, -Math.PI / 2, 320, 400, 0, true);
-    art(wallHX - 12, floorY + 1020, 900, -Math.PI / 2, 380, 300, 1, false);
-    // -Z 墙（正对默认机位的那面）
-    art(-1400, floorY + 1010, -wallHZ + 12, 0, 300, 380, 2, false);
-    art(1400, floorY + 990, -wallHZ + 12, 0, 360, 280, 1, true);
-    // -X 墙窗左侧
-    art(-wallHX + 12, floorY + 1010, -1750, Math.PI / 2, 280, 350, 0, false);
-    // +Z 墙后吧台两侧：原来是一整块空白灰泥，挂两幅大画压住
-    art(-1900, floorY + 1020, wallHZ - 12, Math.PI, 380, 300, 1, false);
-    art(1900, floorY + 1020, wallHZ - 12, Math.PI, 320, 400, 0, true);
-    // 两侧墙靠吧台的一端：默认轨道机位里正好是两块大空白
-    art(wallHX - 12, floorY + 980, 1350, -Math.PI / 2, 340, 260, 2, false);
-    art(-wallHX + 12, floorY + 980, 1350, Math.PI / 2, 300, 380, 1, true);
-
-    // 挂钟：+X 墙靠后；旁边是排行榜黑板
-    makeClock(wallHX - 12, floorY + 1120, -1980, -Math.PI / 2);
-    makeLeaderboard(wallHX - 12, floorY + 1120, -2380, -Math.PI / 2);
-
-    // +Z 墙靠左：一扇关着的木门，补全房间的入口。
-    makeDoor(-2350, wallHZ - 14, floorY, Math.PI);
-    // 飞镖盘：台球厅的常见墙面装饰，也打破一整片灰泥
-    makeDartboard(wallHX - 12, floorY + 1120, 1700, -Math.PI / 2);
-    // 挂历：读浏览器日期；点击看日期/时间
-    makeCalendar(wallHX - 12, floorY + 840, 2260, -Math.PI / 2);
+    // 固定墙面件只建一次；重开一局只重刷挂画。
+    if (!wallExtrasBuilt) {
+      wallExtrasBuilt = true;
+      makeClock(wallHX - 12, floorY + 1120, -1980, -Math.PI / 2);
+      makeLeaderboard(wallHX - 12, floorY + 1120, -2380, -Math.PI / 2);
+      makeDoor(-2350, wallHZ - 14, floorY, Math.PI);
+      makeDartboard(wallHX - 12, floorY + 1120, 1700, -Math.PI / 2);
+      makeCalendar(wallHX - 12, floorY + 840, 2260, -Math.PI / 2);
+    }
   }
 
   function makeDartboard(x, y, z, ry) {
@@ -1765,15 +1923,17 @@
     registerInteractable(group, 'board');
   }
 
-  // 墙上的球杆架：三根竖放的杆 + 黄铜托
+  // 墙上的球杆架：三根竖放的杆 + 黄铜托。整组注册成可点击对象，
+  // 点它打开“对局设置”（项目 + 双方选手）。
   function buildCueRack(wallHX, floorY) {
     const x = wallHX - 14, z = -1500;
+    const g = new THREE.Group();
     const board = new THREE.Mesh(
       new THREE.BoxGeometry(16, 1120, 380),
       new THREE.MeshStandardMaterial({ map: woodTexture(3, 1), color: 0x412816, roughness: 0.6 })
     );
     board.position.set(x, floorY + 690, z);
-    scene.add(board);
+    g.add(board);
 
     const brass = new THREE.MeshStandardMaterial({ color: 0x9a7a3a, roughness: 0.4, metalness: 0.5 });
     for (const dz of [-120, 0, 120]) {
@@ -1784,22 +1944,24 @@
       cue.position.set(x - 18, floorY + 700, z + dz);
       cue.rotation.z = 0.012 * (dz / 120);
       cue.castShadow = true;
-      scene.add(cue);
+      g.add(cue);
 
       const tip = new THREE.Mesh(
         new THREE.CylinderGeometry(3.2, 3.2, 12, 10),
         new THREE.MeshStandardMaterial({ color: 0x2b5a78, roughness: 0.75 })
       );
       tip.position.set(x - 18 - Math.sin(0.012 * (dz / 120)) * 530, floorY + 1236, z + dz);
-      scene.add(tip);
+      g.add(tip);
 
       for (const yy of [floorY + 340, floorY + 1040]) {
         const clip = new THREE.Mesh(new THREE.TorusGeometry(11, 3.5, 8, 14), brass);
         clip.rotation.x = Math.PI / 2;
         clip.position.set(x - 18, yy, z + dz);
-        scene.add(clip);
+        g.add(clip);
       }
     }
+    registerInteractable(g, 'rack');
+    scene.add(g);
   }
 
   // 壁灯：两盏，暖色小光池；灯罩自发光，PointLight 只照附近
@@ -1829,8 +1991,23 @@
       bulb.position.set(0, 24, 170);
       g.add(bulb);
 
-      // 不再加真实光源：MeshStandardMaterial 每多一盏灯，所有材质都要多算一轮。
-      // 灯罩和灯泡本身是自发光，远处看已经够"亮"了。
+      // 真实光源：每盏壁灯一盏短距离 PointLight，只照亮附近墙面和家具。
+      // 不投影，控制成本；再加一块 additive 光斑，让墙上有明显的暖色光晕。
+      // 用向下的 SpotLight 而不是 PointLight：壁灯只往下面照，
+      // 不在天花板上打出一片亮斑（那看起来像光从屋顶穿出去）。
+      const pl = new THREE.SpotLight(0xffb060, 0.55, 950, 1.05, 0.95, 1);
+      pl.position.set(0, 14, 150);
+      pl.target.position.set(0, -260, 190);
+      g.add(pl);
+      g.add(pl.target);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: bokehTexture(), color: 0xffb060, transparent: true, opacity: 0.34,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      sp.scale.set(520, 420, 1);
+      sp.position.set(0, 20, 30);
+      g.add(sp);
+
       g.position.set(sx, floorY + 900, -wallHZ + 6);
       scene.add(g);
     }
@@ -1927,6 +2104,11 @@
   //  默认的 3D Orbit 机位从 -Z 方向看过来，+Z 侧的吧台正好当背景。
   //  比例尺：C.SCALE ≈ 0.381 px/mm，即 1000px ≈ 2.6m。
   // ================================================================
+  // 后吧台酒架：每局重建的小物件组（瓶/杯/水果/横倒瓶）。
+  let barShelfSpec = [];
+  let barPropRoot = null;
+  let barPropsBuilder = null;
+
   function buildSideFurniture() {
     const floorY = FLOOR_Y + 1;
 
@@ -2067,7 +2249,7 @@
       [[0, 50], [17, 50], [23, 61], [20, 68], [0, 68]]
         .map(p => new THREE.Vector2(p[0], p[1])), 18
     );
-    function makeGlass(x, y, z, s) {
+    function makeGlass(x, y, z, s, parent) {
       const group = new THREE.Group();
       group.position.set(x, y, z);
       group.scale.setScalar(s || 1);
@@ -2077,8 +2259,9 @@
       const w = new THREE.Mesh(wineGeo, wineMat);
       w.renderOrder = 2;
       group.add(w);
-      scene.add(group);
+      (parent || scene).add(group);
       registerInteractable(group, 'glass');
+      return group;
     }
 
     // 三种瓶型：葡萄酒瓶（高肩）、烈酒瓶（方肩短颈）、啤酒瓶（细长）
@@ -2102,7 +2285,7 @@
         ].map(p => new THREE.Vector2(p[0], p[1])), 12
       ),
     ];
-    function makeBottle(x, y, z, s, mi, ry, tilt, geoIdx) {
+    function makeBottle(x, y, z, s, mi, ry, tilt, geoIdx, parent) {
       const b = new THREE.Mesh(
         bottleGeos[geoIdx === undefined ? (mi % bottleGeos.length) : geoIdx],
         bottleMats[mi % bottleMats.length]
@@ -2112,17 +2295,20 @@
       b.rotation.y = ry || 0;
       if (tilt) b.rotation.z = tilt;
       b.castShadow = true;
-      scene.add(b);
+      (parent || scene).add(b);
+      registerInteractable(b, 'bottle');
       return b;
     }
 
     // 架子上的小酒杯：非对称摆放，别像阅兵
-    function shelfGlass(x, y, z, s) {
+    function shelfGlass(x, y, z, s, parent) {
       const g = new THREE.Mesh(glassGeo, glassMat);
       g.position.set(x, y, z);
       g.scale.setScalar(s || 1);
       g.renderOrder = 3;
-      scene.add(g);
+      (parent || scene).add(g);
+      registerInteractable(g, 'glass');
+      return g;
     }
 
     // 咖啡区家具改成每局随机的 buildCafeSet()，见 buildRoom。
@@ -2309,30 +2495,93 @@
       // 酒瓶背后再垫一条暖色反光板：瓶子有了剪影，不会糊进后墙
       add(new THREE.Mesh(new THREE.BoxGeometry(2320, 96, 4),
         new THREE.MeshBasicMaterial({ color: 0x3a2210 })), 0, sy + 58, backZ + 112, 0, true);
-      // 酒瓶：三层、疏密不一。位置/朝向/瓶型都带确定性抖动 ——
-      // 用"看起来随机"而不是真随机，重开局时吧台不会整排跳位置。
-      const n = 9 + (s % 3);
-      const rnd = (k) => {
-        const v = Math.sin((k + 1) * 12.9898 + s * 78.233) * 43758.5453;
-        return v - Math.floor(v);
-      };
-      const used = [];
-      for (let i = 0; i < n; i++) {
-        let x = -980 + i * (1960 / (n - 1)) + (rnd(i * 3) - 0.5) * 44;
-        // 避开已经放下的瓶子，至少留 34px 间距
-        let guard = 0;
-        while (used.some(u => Math.abs(u - x) < 34) && guard++ < 12) x += (x > 0 ? 22 : -22);
-        used.push(x);
-        const sc = 1.0 + rnd(i * 11 + s) * 0.5;
-        const ry = rnd(i * 13 + s) * Math.PI * 2;
-        const tilt = (rnd(i * 17 + s) - 0.5) * (i % 5 === 0 ? 0.10 : 0.035);
-        const zoff = (rnd(i * 19 + s) - 0.5) * 40;
-        makeBottle(x, sy + 9, backZ + 72 + zoff, sc, i + s * 2, ry, tilt);
-      }
-      // 每层夹一两支倒扣小杯，酒架才有使用痕迹
-      shelfGlass(-860 + rnd(s * 7) * 40, sy + 9, backZ + 84, 0.9);
-      shelfGlass(860 - rnd(s * 11) * 60, sy + 9, backZ + 78, 0.9);
+      // 架子上的东西每局重建（酒瓶/杯/水果/横倒瓶）。结构先记下来，
+      // 真正的摆放交给 buildBarProps()，redealDecor() 会再调一次。
+      barShelfSpec.push({ sy: sy, backZ: backZ, s: s });
     }
+
+    // ---- 酒架小物：每局随机（酒瓶/杯/水果/横倒瓶） ----
+    function buildBarProps() {
+      if (!barPropRoot) {
+        // 首次建场也要随机，不能吃 cafeSeed 的初始值 1。
+        cafeSeed = (Date.now() % 2147483646) + 1;
+        barPropRoot = new THREE.Group();
+        scene.add(barPropRoot);
+      } else {
+        // 瓶/杯用的是 buildSideFurniture 里共享的 geometry/material，
+        // 这里只清空子对象，不能 dispose，否则下一局全变黑/消失。
+        pruneInteractables(barPropRoot);
+        barPropRoot.clear();
+      }
+      const fruitMats = [
+        new THREE.MeshStandardMaterial({ color: 0xa3242a, roughness: 0.55 }),  // 苹果
+        new THREE.MeshStandardMaterial({ color: 0xd9822a, roughness: 0.62 }),  // 橙
+        new THREE.MeshStandardMaterial({ color: 0xd9c13a, roughness: 0.55 }),  // 香蕉
+      ];
+      function fruit(x, y, z, kind, s) {
+        const g = new THREE.Group();
+        g.position.set(x, y, z);
+        g.scale.setScalar(s || 1);
+        if (kind === 2) {
+          const m = new THREE.Mesh(new THREE.TorusGeometry(13, 4.5, 6, 12, Math.PI * 1.15),
+            fruitMats[2]);
+          m.rotation.z = -0.5;
+          g.add(m);
+        } else {
+          const m = new THREE.Mesh(new THREE.SphereGeometry(9.5, 10, 8), fruitMats[kind]);
+          g.add(m);
+          if (kind === 0) {
+            const st = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 6, 6),
+              new THREE.MeshStandardMaterial({ color: 0x3a5a2a, roughness: 0.8 }));
+            st.position.y = 10;
+            g.add(st);
+          }
+        }
+        g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+        registerInteractable(g, 'fruit');
+        barPropRoot.add(g);
+      }
+      for (let s = 0; s < barShelfSpec.length; s++) {
+        const sp = barShelfSpec[s];
+        const y = sp.sy + 10.2;
+        const taken = [];
+        const n = 8 + ((cafeRand() * 5) | 0);
+        for (let i = 0; i < n; i++) {
+          let x = -1000 + (i + 0.5) * (2000 / n) + (cafeRand() - 0.5) * 46;
+          const roll = cafeRand();
+          const wide = roll < 0.12 ? 70 : 28;       // 横倒瓶要更宽
+          let guard = 0;
+          while (taken.some(u => Math.abs(u - x) < wide) && guard++ < 14) {
+            x += x > 0 ? -36 : 36;
+          }
+          if (Math.abs(x) > 1040) continue;
+          taken.push(x);
+          const z = sp.backZ + 74 + cafeRand() * 34;
+          if (roll < 0.12) {
+            // 横倒瓶：沿层板躺下，瓶底朝左/右
+            const sc = 0.9 + cafeRand() * 0.22;
+            const b = makeBottle(x, y + 18 * sc, z, sc, i + s, cafeRand() * Math.PI, 0, undefined, barPropRoot);
+            b.rotation.z = (cafeRand() < 0.5 ? 1 : -1) * Math.PI / 2;
+            b.rotation.y = 0;
+          } else if (roll < 0.62) {
+            const sc = 0.95 + cafeRand() * 0.35;
+            makeBottle(x, y, z, sc, i + s * 3, cafeRand() * Math.PI * 2,
+              (cafeRand() - 0.5) * 0.06, undefined, barPropRoot);
+          } else if (roll < 0.82) {
+            shelfGlass(x, y, z, 0.8 + cafeRand() * 0.25, barPropRoot);
+          } else {
+            const k = (cafeRand() * 3) | 0;
+            const cnt = 1 + ((cafeRand() * 3) | 0);
+            for (let f = 0; f < cnt; f++) {
+              fruit(x + (f - (cnt - 1) / 2) * 15, y + 8, z + (cafeRand() - 0.5) * 14,
+                k, 0.85 + cafeRand() * 0.25);
+            }
+          }
+        }
+      }
+    }
+    barPropsBuilder = buildBarProps;
+    buildBarProps();
 
     // ---- 酒架暖光：两盏只照后吧台的点光 ----
     // 距离限制在 1700，到台面中心 >2500，所以只把酒瓶和后墙提亮，
@@ -2347,9 +2596,11 @@
     }
     // 视觉上两盏灯，实际只放一盏 PointLight：MeshStandardMaterial 的每个像素
     // 都要遍历灯光列表，能省一盏是一盏；中间一盏 + 两盏自发光灯泡，观感一样。
-    const shelfLight = new THREE.PointLight(0xffb070, 1.15, 1900, 2);
-    shelfLight.position.set(0, floorY + 1150, backZ + 150);
+    const shelfLight = new THREE.SpotLight(0xffb070, 1.15, 1900, 1.35, 0.75, 1);
+    shelfLight.position.set(0, floorY + 1400, backZ + 150);
+    shelfLight.target.position.set(0, floorY + 600, backZ + 60);
     scene.add(shelfLight);
+    scene.add(shelfLight.target);
     flickerLights.push({ light: shelfLight, base: 1.15, phase: Math.random() * 6.28, amp: 0.05 });
 
     // ---- 吧台台面上的东西：酒杯、酒瓶、黄铜酒头 ----
@@ -2509,6 +2760,17 @@
     return (cafeSeed - 1) / 2147483646;
   }
 
+  // 重建家具前，把属于这棵子树的 interactable 一起摘掉；
+  // 否则射线还会命中已删除的旧酒杯/旧瓶子。
+  function pruneInteractables(root) {
+    if (!root) return;
+    for (let i = interactables.length - 1; i >= 0; i--) {
+      let o = interactables[i];
+      while (o && o !== root) o = o.parent;
+      if (o === root) interactables.splice(i, 1);
+    }
+  }
+
   function disposeGroup(root) {
     const seen = new Set();
     root.traverse(o => {
@@ -2527,15 +2789,18 @@
 
   function buildCafeSet() {
     const floorY = FLOOR_Y + 1;
+    // 蜡烛火苗/灯光每局重建；先摘掉旧灯，避免数组越积越多。
+    candleFlames.length = 0;
+    for (let i = flickerLights.length - 1; i >= 0; i--) {
+      if (flickerLights[i].candle) flickerLights.splice(i, 1);
+    }
     if (!cafeRoot) {
       cafeRoot = new THREE.Group();
       scene.add(cafeRoot);
     } else {
+      pruneInteractables(cafeRoot);
       disposeGroup(cafeRoot);
       cafeRoot.clear();
-      for (let i = interactables.length - 1; i >= 0; i--) {
-        if (interactables[i].userData.interact === 'vase') interactables.splice(i, 1);
-      }
     }
     cafeSeed = (Date.now() % 2147483646) + 1;
     cafeColliders.length = 0;
@@ -2573,24 +2838,28 @@
     // ---- 小圆桌 ----
     function makeTable() {
       const g = new THREE.Group();
-      const topY = 310;
+      // 每张桌子的高度不同：295–329px（约 0.77–0.86m），桌腿跟着改。
+      const topY = 295 + cafeRand() * 34;
       const a = new THREE.Mesh(new THREE.CylinderGeometry(130, 130, 18, 28), woodMat);
       a.position.y = topY; g.add(a);
       const b = new THREE.Mesh(new THREE.CylinderGeometry(116, 116, 22, 24), darkWood);
       b.position.y = topY - 20; g.add(b);
-      const c = new THREE.Mesh(new THREE.CylinderGeometry(14, 18, 270, 14), darkWood);
-      c.position.y = 135; g.add(c);
+      const stemH = topY - 40;
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(14, 18, stemH, 14), darkWood);
+      c.position.y = stemH / 2; g.add(c);
       const d = new THREE.Mesh(new THREE.CylinderGeometry(64, 72, 14, 20), darkWood);
       d.position.y = 7; g.add(d);
       shadowAt(g, 0, 1.6, 0, 155, 0.22);
       g.traverse(o => { if (o.isMesh && !o.userData.shadow) { o.castShadow = true; o.receiveShadow = true; } });
+      g.userData.topY = topY;
       return g;
     }
 
     // ---- 椅子（正面朝本地 -X） ----
     function makeChair() {
       const g = new THREE.Group();
-      const seatH = 190, seatW = 200, seatD = 210, legT = 22;
+      // 椅子高矮随机：166–214px（约 0.44–0.56m），扶手/靠背跟着座高走。
+      const seatH = 166 + cafeRand() * 48, seatW = 200, seatD = 210, legT = 22;
       const seat = new THREE.Mesh(new THREE.BoxGeometry(seatD, 22, seatW), woodMat);
       seat.position.y = seatH; g.add(seat);
       const cush = new THREE.Mesh(new THREE.BoxGeometry(seatD - 16, 12, seatW - 16), fabricMat);
@@ -2632,6 +2901,7 @@
         liq.position.y = 60 + h / 2;
         g.add(liq);
       }
+      registerInteractable(g, 'glass');
       return g;
     }
 
@@ -2658,6 +2928,7 @@
         liq.position.y = 5 * s + h / 2;
         g.add(liq);
       }
+      registerInteractable(g, 'bottle');
       return g;
     }
 
@@ -2702,6 +2973,43 @@
         cg.rotation.y = cafeRand() * Math.PI;
         g.add(cg);
       }
+      registerInteractable(g, 'ashtray');
+      return g;
+    }
+
+    // ---- 小蜡烛：火苗会摇，点它会整支晃 ----
+    function makeCandle() {
+      const g = new THREE.Group();
+      const wax = new THREE.Mesh(
+        new THREE.CylinderGeometry(9, 10, 44, 12),
+        new THREE.MeshStandardMaterial({ color: 0xe8dfc6, roughness: 0.72 })
+      );
+      wax.position.y = 22;
+      g.add(wax);
+      const wick = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.3, 1.3, 7, 6),
+        new THREE.MeshStandardMaterial({ color: 0x2a2118, roughness: 0.9 })
+      );
+      wick.position.y = 47;
+      g.add(wick);
+      const flame = new THREE.Mesh(
+        new THREE.ConeGeometry(5.2, 15, 10),
+        new THREE.MeshBasicMaterial({ color: 0xffc05a, transparent: true, opacity: 0.92 })
+      );
+      flame.position.y = 58;
+      g.add(flame);
+      const core = new THREE.Mesh(
+        new THREE.ConeGeometry(2.4, 8, 8),
+        new THREE.MeshBasicMaterial({ color: 0xfff8d8 })
+      );
+      core.position.y = 56;
+      g.add(core);
+      const pl = new THREE.PointLight(0xffa040, 0.30, 260, 2);
+      pl.position.set(0, 56, 0);
+      g.add(pl);
+      flickerLights.push({ light: pl, base: 0.30, phase: Math.random() * 6.28, amp: 0.22, candle: true });
+      candleFlames.push({ m: flame, baseY: 58, baseX: 0, phase: Math.random() * 6.28 });
+      registerInteractable(g, 'candle');
       return g;
     }
 
@@ -2725,6 +3033,7 @@
       const ban = new THREE.Mesh(new THREE.TorusGeometry(19, 6, 8, 14, Math.PI * 0.9),
         new THREE.MeshStandardMaterial({ color: 0xe8c93a, roughness: 0.6 }));
       ban.rotation.set(Math.PI / 2, 0, 0.4); ban.position.set(0, 24, 0); g.add(ban);
+      registerInteractable(g, 'fruit');
       return g;
     }
     function makePasta() {
@@ -2735,6 +3044,7 @@
       const sauce = new THREE.Mesh(new THREE.SphereGeometry(16, 12, 8),
         new THREE.MeshStandardMaterial({ color: 0x8a2018, roughness: 0.6 }));
       sauce.scale.set(1, 0.35, 1); sauce.position.y = 16; g.add(sauce);
+      registerInteractable(g, 'dish');
       return g;
     }
     function makeSteak() {
@@ -2742,6 +3052,7 @@
       const meat = new THREE.Mesh(new THREE.SphereGeometry(27, 14, 10),
         new THREE.MeshStandardMaterial({ color: 0x5e2414, roughness: 0.55 }));
       meat.scale.set(1, 0.34, 1.22); meat.position.y = 16; g.add(meat);
+      registerInteractable(g, 'dish');
       return g;
     }
 
@@ -2836,7 +3147,8 @@
       }
 
       // 桌面分槽：0 主位（盘/花瓶），1~3 杯瓶烟缸
-      const topY = 310 + 9;
+      // 跟着这张桌子的实际高度走；物件再抬高 0.7px，避免 z-fighting 闪烁。
+      const topY = (table.userData.topY || 310) + 9 + 0.7;
       const slotA = [0, 1, 2, 3].map(i => table.rotation.y + i * Math.PI / 2 + (cafeRand() - 0.5) * 0.5);
       const slotR = [64, 82, 82, 82];
       const used = [false, false, false, false];
@@ -2862,6 +3174,15 @@
           const vase = makeVase();
           vase.position.set(Math.cos(slotA[vi]) * 86, topY - 6, Math.sin(slotA[vi]) * 86);
           table.add(vase);
+        }
+      }
+      if (cafeRand() < 0.55) {
+        const si = nextSlot();
+        if (si >= 0) {
+          const candle = makeCandle();
+          candle.position.set(Math.cos(slotA[si]) * 62, topY, Math.sin(slotA[si]) * 62);
+          candle.rotation.y = cafeRand() * Math.PI * 2;
+          table.add(candle);
         }
       }
       const glasses = 1 + (cafeRand() < 0.65 ? 1 : 0);
@@ -2939,6 +3260,8 @@
   function redealDecor() {
     if (!scene) return;
     buildCafeSet();
+    if (barPropsBuilder) barPropsBuilder();
+    if (artArgs) buildWallArt(artArgs.wallHX, artArgs.wallHZ, artArgs.floorY);
   }
 
   // ================================================================
@@ -3181,6 +3504,7 @@
     windowPane.rotation.y = Math.PI / 2;
     windowPane.position.set(wx + 8, cy, 0);
     scene.add(windowPane);
+    registerInteractable(windowPane, 'window');   // 点窗户 = 环境声菜单
     ambRefs.pane = windowPane;
     drawWindowTexture(performance.now());
 
@@ -3494,7 +3818,9 @@
       geo.computeVertexNormals();
       const m = new THREE.Mesh(geo, mat);
       m.rotation.y = Math.PI / 2;
-      m.position.set(wx + 58, cy - 10, side * (ww / 2 + 95));
+      // 窗框盒体占 wx .. wx+90；窗帘必须挂在框外（房间一侧），
+      // 横向也要避开框沿，否则布面和窗框/玻璃互相穿插。
+      m.position.set(wx + 105, cy - 10, side * (ww / 2 + 185));
       m.castShadow = false; m.receiveShadow = true;
       scene.add(m);
 
@@ -3504,7 +3830,7 @@
         tieMat
       );
       tie.rotation.x = Math.PI / 2;
-      tie.position.set(wx + 72, cy - 10 + (waist - 0.5) * CH, side * (ww / 2 + 95));
+      tie.position.set(wx + 105, cy - 10 + (waist - 0.5) * CH, side * (ww / 2 + 185));
       tie.castShadow = false;
       scene.add(tie);
     }
@@ -3916,6 +4242,7 @@
     const vis = new THREE.Group();
     g.add(vis);
     lampVis.push(vis);
+    lampColliders.push({ x: cx, y: shadeY, z: cz, r: 420 });
 
     const cord = new THREE.Mesh(
       new THREE.CylinderGeometry(1.6, 1.6, CEIL_Y - shadeY, 8),
@@ -3933,6 +4260,15 @@
     shade.position.y = shadeY;
     shade.castShadow = false;
     vis.add(shade);
+
+    // 顶盖：灯罩原本上下都开口，从高处/屋顶方向看会看到罩内亮面，
+    // 像光从顶部穿出去。加一块不透明顶盖，光只从下面的锥口出来。
+    const shadeCap = new THREE.Mesh(
+      new THREE.CircleGeometry(27, 24), shadeMat
+    );
+    shadeCap.rotation.x = -Math.PI / 2;      // 法线朝上
+    shadeCap.position.y = shadeY + 33;
+    vis.add(shadeCap);
 
     // 朝下的发光面片：灯看着是亮的
     const bulb = new THREE.Mesh(
@@ -4023,7 +4359,7 @@
     if (a.fade) { a.fade.dispose(); a.fade = null; }
   }
 
-  function startPotAnim(idx, ball, x, y) {
+  function startPotAnim(idx, ball, x, y, speed) {
     if (!ball) return;
     const m = ensureBall(idx);
     for (let i = potAnims.length - 1; i >= 0; i--) {
@@ -4041,8 +4377,11 @@
     m.castShadow = false;
     m.scale.setScalar(1);
     const pk = nearestPocket(x, y);
+    // 入袋速度决定下坠时间：快球 0.16–0.24s，慢球 0.4–0.48s。
+    const sp = Math.max(0, speed || 0);
+    const dur = Math.max(0.16, Math.min(0.48, 0.16 + sp * 0.008));
     const a = {
-      ball: ball, mesh: m, base: base, fade: fade, t: 0,
+      ball: ball, mesh: m, base: base, fade: fade, t: 0, dur: dur,
       x0: X(x), z0: Z(y), x1: X(pk.x), z1: Z(pk.y),
       y0: BALL_R + 0.05, y1: -BALL_R * 2.4,
     };
@@ -4060,7 +4399,7 @@
         continue;
       }
       a.t += dt;
-      const u = Math.min(1, a.t / POT_DROP_S);
+      const u = Math.min(1, a.t / a.dur);
       const e = u * u * (3 - 2 * u);       // 水平缓入缓出
       const sink = u * u;                  // 竖直自由落体感
       a.mesh.position.set(
@@ -4475,20 +4814,24 @@
 
   // 3D 模式下点击酒杯/吊灯/花瓶：射线找最近物件，返回类型给 main.js。
   function pokeObject(clientX, clientY) {
-    if (!renderer || !camPersp || !perspCam) return null;
+    if (!renderer) return null;
+    if (!fpOn && (!camPersp || !perspCam)) return null;
     const rect = renderer.domElement.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
     pickNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     pickNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-    const cam = (shotCam.w > 0.001 && camBlend) ? camBlend : camPersp;
+    const cam = fpOn ? camFP
+      : ((shotCam.w > 0.001 && camBlend) ? camBlend : camPersp);
+    if (!cam) return null;
     pickRay.setFromCamera(pickNdc, cam);
     const hits = pickRay.intersectObjects(interactables, true);
     if (!hits || !hits.length) return null;
     let obj = hits[0].object;
     while (obj && !obj.userData.interact) obj = obj.parent;
     if (!obj) return null;
-    if (obj.userData.interact === 'board' || obj.userData.interact === 'piano') {
-      return obj.userData.interact;      // 不晃：点击钢琴 = 换 BGM
+    if (obj.userData.interact === 'board' || obj.userData.interact === 'piano' ||
+        obj.userData.interact === 'window' || obj.userData.interact === 'rack') {
+      return obj.userData.interact;      // 不晃：这些是菜单入口
     }
     // 同一个物件连点：重置计时，不叠加。
     for (let i = pokeAnims.length - 1; i >= 0; i--) {
@@ -5526,7 +5869,7 @@
     for (let i = 0; i < potEvents.length; i++) {
       const pe = potEvents[i];
       const idx = balls.indexOf(pe.ball);
-      if (idx >= 0) startPotAnim(idx, pe.ball, pe.x, pe.y);
+      if (idx >= 0) startPotAnim(idx, pe.ball, pe.x, pe.y, pe.speed);
     }
     const animating = new Set();
     for (let i = 0; i < potAnims.length; i++) animating.add(potAnims[i].ball);
@@ -5862,7 +6205,20 @@
 
     // 每帧只渲染一台相机：巡游/接管时是透视轨道机，其余永远是那台标定好的正交机
     lastRenderCamera = shotRenderCamera();
+    updateLampOcclusion(lastRenderCamera);
     renderer.render(scene, lastRenderCamera);
+  }
+
+  // 相机也有体积：靠近某盏吊灯时，把那一盏的可见部分隐藏，
+  // 但 SpotLight 继续亮，避免拉高视角时被灯罩/吊绳糊住画面。
+  function updateLampOcclusion(cam) {
+    if (!cam || !lampColliders.length) return;
+    const p = cam.position;
+    for (let i = 0; i < lampVis.length; i++) {
+      const c = lampColliders[i];
+      const d = c ? Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z) : Infinity;
+      lampVis[i].visible = lampVisOn && d > (c ? c.r : 0);
+    }
   }
 
 
@@ -5872,63 +6228,286 @@
   //    · 击球/等待：升到 1.80m，绕球台中心手动环视。
   // ================================================================
   const fpTmp = new THREE.Vector3();
+  const fpTarget = new THREE.Vector3();
+
+  // 相机朝向 → lookAt 目标点。pitch<0 = 向下看台面。
+  function fpApplyLook(px, py, pz, yaw, pitch) {
+    const cp = Math.cos(pitch);
+    fpTarget.set(px + Math.cos(yaw) * cp * 1000,
+                 py + Math.sin(pitch) * 1000,
+                 pz + Math.sin(yaw) * cp * 1000);
+    camFP.lookAt(fpTarget);
+  }
+
+  // 把母球投影到 NDC，判断它是否还在画面中央 70% 里。
+  function fpBallNdc(b) {
+    if (!camFP || !b) return null;
+    const ex = camFP.position.x, ey = camFP.position.y, ez = camFP.position.z;
+    const cy = Math.cos(fpViewYaw), sy = Math.sin(fpViewYaw);
+    const cp = Math.cos(fpViewPitch), sp = Math.sin(fpViewPitch);
+    const fx = cp * cy, fy = sp, fz = cp * sy;
+    const rx = -sy, rz = cy;
+    const ux = -sp * cy, uy = cp, uz = -sp * sy;
+    const vx = X(b.x) - ex, vy = BALL_R - ey, vz = Z(b.y) - ez;
+    const z = vx * fx + vy * fy + vz * fz;
+    if (z <= 1) return { x: 9, y: 9, behind: true };
+    const x = vx * rx + vz * rz;
+    const y = vx * ux + vy * uy + vz * uz;
+    const ty = Math.tan((camFP.fov * Math.PI / 180) / 2);
+    const tx = ty * (camFP.aspect || 1);
+    return { x: (x / z) / tx, y: (y / z) / ty, behind: false };
+  }
+
+  function fpBallAngles(b) {
+    const dx = X(b.x) - camFP.position.x;
+    const dz = Z(b.y) - camFP.position.z;
+    const dy = BALL_R - camFP.position.y;
+    return { yaw: Math.atan2(dz, dx), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
+  }
+
+  function fpAngleDiff(a, b) {
+    let d = a - b;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    return d;
+  }
+
+  const FP_SENS = 0.011;             // 手机/鼠标横向环视灵敏度（比旧版大一倍）
+  const FP_VERT = 1.8;               // 上下拖动升降灵敏度
+
+  // 从当前机位切到“绕球台环视”：半径/方位/仰角取当前位置，先不跳。
+  function fpEnterOrbit() {
+    if (fpOrbitMode || !camFP) return;
+    const r = Math.hypot(camFP.position.x, camFP.position.z);
+    fpOrb.r = Math.max(700, Math.min(2400, r || 1000));
+    fpOrb.az = Math.atan2(camFP.position.z, camFP.position.x);
+    fpOrb.elev = Math.max(0.10, Math.min(1.45,
+      Math.atan2(camFP.position.y, Math.max(1, r))));
+    fpOrbitMode = true;
+    fpTrackBusy = false;
+  }
 
   function firstPersonOrbit(dx, dy) {
-    fpOrb.az -= dx * 0.0055;
-    if (dy) fpOrb.elev = Math.max(0.10, Math.min(1.53, fpOrb.elev + dy * 0.004));
+    if (fpMode === 'free' || fpMode === 'track') {
+      fpEnterOrbit();
+      fpOrb.az += dx * FP_SENS;
+      fpOrb.elev = Math.max(0.10, Math.min(1.45, fpOrb.elev - dy * FP_SENS * 0.8));
+      return;
+    }
+    firstPersonLookMove(dx, dy);
   }
   function firstPersonZoom(f) {
-    fpOrb.r = Math.max(700, Math.min(2400, fpOrb.r * f));
+    if (fpOrbitMode) fpOrb.r = Math.max(700, Math.min(2400, fpOrb.r * f));
+    else fpFov = Math.max(34, Math.min(72, fpFov * f));
   }
-  function firstPersonAzimuth(d) { fpOrb.az += d; }
+  function firstPersonAzimuth(d) {
+    if (fpMode === 'free' || fpMode === 'track') {
+      fpEnterOrbit();
+      fpOrb.az += d;
+    } else {
+      firstPersonLookMove(d / FP_SENS, 0);
+    }
+  }
   function firstPersonElevate(d) {
-    fpOrb.elev = Math.max(0.10, Math.min(1.53, fpOrb.elev + d));
+    if (fpMode === 'free' || fpMode === 'track') {
+      fpEnterOrbit();
+      fpOrb.elev = Math.max(0.10, Math.min(1.45, fpOrb.elev + d));
+    } else {
+      firstPersonLookMove(0, -d / FP_VERT);
+    }
   }
+
+  // 瞄准时的原地看：左右转头 / 上下升降，出杆角不变，松手弹回。
+  function firstPersonLookStart() { fpLookHeld = true; }
+  function firstPersonLookEnd() { fpLookHeld = false; }
+  function firstPersonLookMove(dx, dy) {
+    if (fpMode === 'free' || fpMode === 'track') {
+      firstPersonOrbit(dx, dy);
+      return;
+    }
+    fpLookYaw = Math.max(-FP_LOOK_MAX, Math.min(FP_LOOK_MAX, fpLookYaw + dx * FP_SENS));
+    fpLookLift = Math.max(0, Math.min(FP_EYE_HIGH - FP_EYE_AIM,
+      fpLookLift - dy * FP_VERT));
+  }
+  function firstPersonLookToggle() {
+    fpLookHeld = !fpLookHeld;
+    return fpLookHeld;
+  }
+  function firstPersonLooking() { return fpLookHeld; }
 
   function updateFirstPerson(dt, view) {
     if (!camFP) return;
     const cb = view.cueBall;
     const aim = !!view.fpAim && cb && cb.isOnTable();
     const prevAim = fpWasAim;
+
+    // 刚进入第一人称：先摆到母球后方，避免从 (0,0,0) 飞过来。
+    if (fpNeedInit) {
+      fpNeedInit = false;
+      if (cb && cb.isOnTable()) {
+        const a = view.aimAngle || 0;
+        const dx = Math.cos(a), dz = Math.sin(a);
+        camFP.position.set(X(cb.x) - dx * 171, aim ? FP_EYE_AIM : FP_EYE_HIGH,
+                           Z(cb.y) - dz * 171);
+        fpViewYaw = a;
+      } else {
+        camFP.position.set(0, FP_EYE_HIGH, 0);
+        fpViewYaw = -Math.PI / 2;
+      }
+      fpViewPitch = -0.12;
+    }
+
     if (aim) {
+      fpOrbitMode = false;
+      if (fpMode !== 'aim' && fpMode !== 'return') {
+        // 下一杆：从当前站位平滑降回母球后方，不硬切。
+        fpMode = 'return';
+        fpReturnT = 0;
+      }
       const a = view.aimAngle || 0;
       const dx = Math.cos(a), dz = Math.sin(a);
       let back = cueRestVisible ? 286 : 171;      // 75cm / 45cm
       if (isFinite(cueBackDist)) back = Math.min(back, Math.max(46, cueBackDist - 14));
       const px = X(cb.x) - dx * back;
       const pz = Z(cb.y) - dz * back;
-      fpTmp.set(px, 90, pz);                      // 眼高 1.10m（台面 0.864m 之上）
-      if (fpSnap) { camFP.position.copy(fpTmp); fpSnap = false; }
-      else camFP.position.lerp(fpTmp, prevAim ? (1 - Math.exp(-dt * 24)) : (1 - Math.exp(-dt * 5)));
-      clampCameraToRoom(camFP);
-      camFP.lookAt(X(cb.x) + dx * 1200, 8, Z(cb.y) + dz * 1200);
-      camFP.fov = 52;
-      camFP.updateProjectionMatrix();
-      fpWasAim = true;
-    } else {
-      if (prevAim) {
-        // 进入环视：水平角接着当前位置，高度回到 1.80m
-        fpOrb.az = Math.atan2(camFP.position.z, camFP.position.x);
-        fpOrb.r = 1000;
-        fpOrb.elev = 0.37;                       // 1000 * sin(0.37) ≈ 362px ≈ 1.80m
-        fpWasAim = false;
+
+      // 松手后原地看回正（弹性，不瞬移）。
+      if (!fpLookHeld) {
+        const k = 1 - Math.exp(-dt * 6.5);
+        fpLookYaw += (0 - fpLookYaw) * k;
+        fpLookLift += (0 - fpLookLift) * k;
       }
-      const ce = Math.cos(fpOrb.elev), se = Math.sin(fpOrb.elev);
-      fpTmp.set(Math.cos(fpOrb.az) * ce * fpOrb.r, se * fpOrb.r,
-                Math.sin(fpOrb.az) * ce * fpOrb.r);
-      if (fpSnap) { camFP.position.copy(fpTmp); fpSnap = false; }
-      else camFP.position.lerp(fpTmp, 1 - Math.exp(-dt * 3.6));
+      const eyeY = FP_EYE_AIM + fpLookLift;
+      fpTmp.set(px, eyeY, pz);
+
+      if (fpSnap && fpMode !== 'return') {
+        camFP.position.copy(fpTmp);
+        fpSnap = false;
+      } else if (fpMode === 'return') {
+        fpReturnT += dt;
+        const u = Math.min(1, fpReturnT / 0.42);
+        const e = u * u * (3 - 2 * u);
+        camFP.position.lerp(fpTmp, Math.max(0.18, 1 - Math.exp(-dt * 14)) * e);
+        if (u >= 1) { fpMode = 'aim'; fpSnap = false; }
+      } else {
+        camFP.position.lerp(fpTmp, prevAim ? (1 - Math.exp(-dt * 24)) : (1 - Math.exp(-dt * 7)));
+      }
       clampCameraToRoom(camFP);
-      camFP.lookAt(0, 0, 0);
-      camFP.fov = 50;
-      camFP.updateProjectionMatrix();
+
+      // 视线看向前方 1200px 的台面点；抬得越高，俯角越大。
+      const yaw = a + fpLookYaw;
+      const lookY = 8;
+      const dist = 1200;
+      fpViewYaw = yaw;
+      fpViewPitch = Math.atan2(lookY - camFP.position.y, dist);
+      fpApplyLook(camFP.position.x, camFP.position.y, camFP.position.z,
+                  fpViewYaw, fpViewPitch);
+      if (camFP.fov !== fpFov) { camFP.fov = fpFov; camFP.updateProjectionMatrix(); }
+      fpWasAim = true;
+      fpTrackBusy = false;
+      return;
     }
+
+    // ---- 击球后：原地升高 ----
+    if (prevAim && fpMode === 'aim') {
+      fpMode = 'rise';
+      fpOrbitMode = false;
+      fpRiseT = 0;
+      fpRiseFromY = camFP.position.y;
+      fpRiseX = camFP.position.x;
+      fpRiseZ = camFP.position.z;
+      fpViewYaw = (view.aimAngle || 0);           // 保持出杆方向
+      fpLookYaw = 0; fpLookLift = 0; fpLookHeld = false;
+      fpFocus.set(X(cb ? cb.x : 0) + Math.cos(fpViewYaw) * 900, 0,
+                  Z(cb ? cb.y : 0) + Math.sin(fpViewYaw) * 900);
+    }
+
+    if (fpMode === 'rise') {
+      fpRiseT += dt;
+      const u = Math.min(1, fpRiseT / 0.62);
+      const e = u * u * (3 - 2 * u);
+      camFP.position.set(fpRiseX, fpRiseFromY + (FP_EYE_HIGH - fpRiseFromY) * e, fpRiseZ);
+      clampCameraToRoom(camFP);
+      // 始终看着台面上同一个点，升高时只是俯角变大。
+      const dx = fpFocus.x - camFP.position.x;
+      const dz = fpFocus.z - camFP.position.z;
+      fpViewPitch = Math.atan2(0 - camFP.position.y, Math.hypot(dx, dz) || 1);
+      // 升高过程中母球已经跑出中央 70% 的话，先转镜头追住它；位置仍然不动。
+      if (cb && cb.isOnTable()) {
+        const ndc = fpBallNdc(cb);
+        if (ndc && (Math.abs(ndc.x) > FP_TRACK_X || Math.abs(ndc.y) > FP_TRACK_Y)) {
+          const want = fpBallAngles(cb);
+          const k = 1 - Math.exp(-dt * 3.6);
+          fpViewYaw += fpAngleDiff(want.yaw, fpViewYaw) * k;
+          fpViewPitch += (want.pitch - fpViewPitch) * k;
+        }
+      }
+      fpApplyLook(camFP.position.x, camFP.position.y, camFP.position.z,
+                  fpViewYaw, fpViewPitch);
+      if (camFP.fov !== fpFov) { camFP.fov = fpFov; camFP.updateProjectionMatrix(); }
+      if (u >= 1) fpMode = 'track';
+      fpWasAim = false;
+      return;
+    }
+
+    // ---- 球在动：位置/高度不动，只转镜头把母球留在中央 70% ----
+    if (view.state === 'moving' && cb && cb.isOnTable()) {
+      fpMode = 'track';
+      const ndc = fpBallNdc(cb);
+      if (ndc) {
+        const out = Math.abs(ndc.x) > FP_TRACK_X || Math.abs(ndc.y) > FP_TRACK_Y;
+        const back = Math.abs(ndc.x) < FP_TRACK_BACK && Math.abs(ndc.y) < FP_TRACK_BACK;
+        if (out) fpTrackBusy = true;
+        else if (back) fpTrackBusy = false;
+        if (fpTrackBusy || ndc.behind) {
+          const want = fpBallAngles(cb);
+          const k = 1 - Math.exp(-dt * 3.6);
+          fpViewYaw += fpAngleDiff(want.yaw, fpViewYaw) * k;
+          fpViewPitch += (want.pitch - fpViewPitch) * k;
+        }
+      }
+    } else if (fpMode === 'track' || fpMode === 'rise') {
+      fpMode = 'free';                            // 停球：原地自由看
+      fpTrackBusy = false;
+    }
+
+    // ---- 用户主动拖/按方向键后：绕球台环视（旧手机的左右环绕/上下升降）----
+    if (fpOrbitMode && (fpMode === 'free' || fpMode === 'track')) {
+      const ce = Math.cos(fpOrb.elev), se = Math.sin(fpOrb.elev);
+      camFP.position.set(Math.cos(fpOrb.az) * ce * fpOrb.r,
+                         se * fpOrb.r,
+                         Math.sin(fpOrb.az) * ce * fpOrb.r);
+      clampCameraToRoom(camFP);
+      camFP.lookAt(0, 24, 0);
+      if (camFP.fov !== 50) { camFP.fov = 50; camFP.updateProjectionMatrix(); }
+      fpViewYaw = Math.atan2(-camFP.position.z, -camFP.position.x);
+      fpViewPitch = Math.atan2(-camFP.position.y,
+        Math.hypot(camFP.position.x, camFP.position.z));
+      fpWasAim = false;
+      return;
+    }
+
+    // ---- 原地自由环视 / 跟随：相机位置与高度都固定 ----
+    if (fpMode === 'free' || fpMode === 'track') {
+      camFP.position.y = FP_EYE_HIGH;
+      clampCameraToRoom(camFP);
+    }
+    fpViewPitch = Math.max(-1.25, Math.min(1.25, fpViewPitch));
+    fpApplyLook(camFP.position.x, camFP.position.y, camFP.position.z,
+                fpViewYaw, fpViewPitch);
+    if (camFP.fov !== fpFov) { camFP.fov = fpFov; camFP.updateProjectionMatrix(); }
+    fpWasAim = false;
   }
 
   function setFirstPerson(on) {
     fpOn = !!on;
     fpWasAim = true;
     fpSnap = true;
+    fpNeedInit = !!on;
+    fpMode = 'aim';
+    fpOrbitMode = false;
+    fpLookYaw = 0; fpLookLift = 0; fpLookHeld = false;
+    fpFov = 52;
     if (fpOn) perspCam = true;
   }
 
@@ -6002,11 +6581,23 @@
     isFirstPerson: function () { return fpOn; },
     firstPersonOrbit: firstPersonOrbit,
     firstPersonState: function () {
-      return { on: fpOn, aim: fpWasAim, az: fpOrb.az, elev: fpOrb.elev, r: fpOrb.r };
+      return {
+        on: fpOn, aim: fpWasAim, mode: fpMode, orbit: fpOrbitMode,
+        yaw: fpViewYaw, pitch: fpViewPitch, eyeY: camFP ? camFP.position.y : 0,
+        x: camFP ? camFP.position.x : 0, z: camFP ? camFP.position.z : 0,
+        az: fpOrbitMode ? fpOrb.az : fpViewYaw,
+        elev: fpOrbitMode ? fpOrb.elev : fpViewPitch,
+        r: fpOrbitMode ? fpOrb.r : 1000,
+      };
     },
     firstPersonZoom: firstPersonZoom,
     firstPersonAzimuth: firstPersonAzimuth,
     firstPersonElevate: firstPersonElevate,
+    firstPersonLookStart: firstPersonLookStart,
+    firstPersonLookMove: firstPersonLookMove,
+    firstPersonLookEnd: firstPersonLookEnd,
+    firstPersonLookToggle: firstPersonLookToggle,
+    firstPersonLooking: firstPersonLooking,
     setLeaderboard: function (entries, title) {
       leaderboardEntries = (entries || []).slice(0, 8);
       drawLeaderboard(leaderboardEntries, title);
@@ -6037,6 +6628,7 @@
     // 调试用：只读拿到场景/相机，方便在控制台核对物体位置/数量
     _scene: function () { return scene; },
     _camera: function () {
+      if (fpOn && camFP) return camFP;
       if (perspCam && shotCam.w > 0.001 && camBlend) return camBlend;
       return perspCam ? camPersp : camOrtho;
     },

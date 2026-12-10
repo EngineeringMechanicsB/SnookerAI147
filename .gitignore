@@ -10,3 +10,6 @@ dist/
 tmp/
 index.original.html
 screenshot.jpg
+
+# user conversation notes (local only)
+对话文档/

@@ -105,6 +105,17 @@
     boardBestHead: $('boardBestHead'), boardClose: $('boardClose'),
     // 钢琴选曲
     songOverlay: $('songOverlay'), songTitle: $('songTitle'), songSub: $('songSub'),
+    soundTabs: [$('soundTabMaster'), $('soundTabMusic'), $('soundTabAmb')],
+    soundPanes: { master: $('soundPaneMaster'), music: $('soundPaneMusic'), amb: $('soundPaneAmb') },
+    soundMasterBtn: $('soundMasterBtn'), soundMasterRange: $('soundMasterRange'),
+    soundMusicBtn: $('soundMusicBtn'), soundMusicRange: $('soundMusicRange'),
+    soundAmbBtn: $('soundAmbBtn'), soundAmbRange: $('soundAmbRange'),
+    soundModes: $('soundModes'), soundFlags: $('soundFlags'),
+    soundPlayBtn: $('soundPlayBtn'), ambTimeBtn: $('ambTimeBtn'), ambTimeName: $('ambTimeName'),
+    soundPaneMusic: $('soundPaneMusic'),
+    setupOverlay: $('setupOverlay'), setupModes: $('setupModes'),
+    setupSeatA: $('setupSeatA'), setupSeatB: $('setupSeatB'),
+    setupStart: $('setupStart'), setupClose: $('setupClose'),
     songList: $('songList'), songClose: $('songClose'),
     calendarOverlay: $('calendarOverlay'), calTitle: $('calTitle'), calClock: $('calClock'),
     calSub: $('calSub'), calGrid: $('calGrid'), calClose: $('calClose'),
@@ -1601,9 +1612,7 @@
         G.cueBall && G.cueBall.isOnTable()) {
       G.state = 'placing';
       G.draggingCueBall = false;
-      showMsg('Cue ball in hand', mobileUI()
-        ? 'Move the white inside the D with the D-pad, then tap <em>Confirm</em>'
-        : 'Drag the white anywhere inside the D, then press <em>Space</em> to confirm', 5200);
+      showMsg('白球自由球', 'D 区内摆球', 2600);
     }
     updateHUD();
     autoSaveGame();
@@ -1635,9 +1644,7 @@
     if (!G.cueBall || !G.cueBall.isOnTable()) return;
     if (G.power < C.MIN_POWER) {
       G.state = 'aim';
-      showMsg('Set some power first', mobileUI()
-        ? 'Use the D-pad ↑ / ↓ to set power, then tap <em>Shoot</em>'
-        : 'Drag the power bar, or press <em>W</em>/<em>S</em> or <em>&uarr;</em>/<em>&darr;</em>', 1800);
+      showMsg('先加力', 'W/S 或拖力度条', 1600);
       return;
     }
 
@@ -1933,8 +1940,11 @@
     // 落袋事件必须在 onSettled() 复位彩球之前抓下来：
     // 复位会立刻把同一颗球 reset() 回点位，等渲染帧再查 isOnTable() 就晚了。
     for (let i = 0; i < ev.pottedBalls.length; i++) {
-      const b = ev.pottedBalls[i];
-      potFxQueue.push({ ball: b, x: b.x, y: b.y, label: b.label });
+      const rec = ev.pottedBalls[i];
+      potFxQueue.push({
+        ball: rec.ball, x: rec.x, y: rec.y, label: rec.ball.label,
+        speed: rec.speed || 0, vx: rec.vx || 0, vy: rec.vy || 0,
+      });
     }
 
     // 当帧的碰撞翻成声音（撞球 / 撞库 / 进袋）
@@ -2023,9 +2033,7 @@
       const key = G.currentPlayer + '|' + G.stats[G.currentPlayer].visits;
       if (key !== G.snookerNotice) {
         G.snookerNotice = key;
-        showMsg('Snooker',
-          `${seatName(G.players[G.currentPlayer])} is snookered — no direct line to a legal ball`,
-          3800);
+        showMsg('Snooker', t('msg.snookered', { name: seatName(G.players[G.currentPlayer]) }), 2600);
         const opp = aiOpponentSeat(G.currentPlayer);
         if (opp >= 0) {
           say(opp, 'snooker', { opponent: seatName(G.players[G.currentPlayer]) });
@@ -2566,14 +2574,63 @@
     return (tr.name && (tr.name[SNK.i18n.lang] || tr.name.en)) || tr.id;
   }
 
-  function openSongMenu() {
-    if (!dom.songOverlay || !SNK.bgm || !SNK.bgm.tracks) return;
+  let soundTab = 'master';
+
+  function setSoundTab(tab) {
+    if (tab !== 'music' && tab !== 'amb') tab = 'master';
+    soundTab = tab;
+    for (let i = 0; i < dom.soundTabs.length; i++) {
+      const b = dom.soundTabs[i];
+      if (b) b.classList.toggle('on', b.dataset.tab === tab);
+    }
+    for (const k in dom.soundPanes) {
+      const p = dom.soundPanes[k];
+      if (p) p.hidden = (k !== tab);
+    }
+  }
+
+  function refreshSoundMenu() {
+    if (!SNK.bgm) return;
+    const on = SNK.bgm.enabled();
+    const music = SNK.bgm.musicEnabled();
+    const amb = SNK.bgm.ambEnabled ? SNK.bgm.ambEnabled() : true;
+    if (dom.soundMasterBtn) {
+      dom.soundMasterBtn.textContent = on ? t('sound.on') : t('sound.off');
+      dom.soundMasterBtn.classList.toggle('on', on);
+    }
+    if (dom.soundMusicBtn) {
+      dom.soundMusicBtn.textContent = music ? t('sound.on') : t('sound.off');
+      dom.soundMusicBtn.classList.toggle('on', music);
+    }
+    if (dom.soundPlayBtn) {
+      dom.soundPlayBtn.textContent = music ? '❚❚' : '▶';
+      dom.soundPlayBtn.classList.toggle('on', music);
+      dom.soundPlayBtn.title = music ? t('sound.pause') : t('sound.play');
+    }
+    if (dom.soundAmbBtn) {
+      dom.soundAmbBtn.textContent = amb ? t('sound.on') : t('sound.off');
+      dom.soundAmbBtn.classList.toggle('on', amb);
+    }
+    if (dom.soundMasterRange) dom.soundMasterRange.value = String(SNK.bgm.volume());
+    if (dom.soundMusicRange && SNK.bgm.musicVolume) dom.soundMusicRange.value = String(SNK.bgm.musicVolume());
+    if (dom.soundAmbRange && SNK.bgm.ambVolume) dom.soundAmbRange.value = String(SNK.bgm.ambVolume());
+
+    const mode = SNK.bgm.playMode ? SNK.bgm.playMode() : 'loop';
+    if (dom.soundModes) {
+      const btns = dom.soundModes.querySelectorAll('.sound-mode');
+      for (let i = 0; i < btns.length; i++) btns[i].classList.toggle('on', btns[i].dataset.mode === mode);
+    }
+    refreshAmbTime();
+    if (dom.soundFlags && SNK.bgm.ambientFlags) {
+      const flags = SNK.bgm.ambientFlags();
+      const btns = dom.soundFlags.querySelectorAll('.sound-flag');
+      for (let i = 0; i < btns.length; i++) btns[i].classList.toggle('on', !!flags[btns[i].dataset.flag]);
+    }
+
+    // 曲目列表
+    if (!dom.songList || !SNK.bgm.tracks) return;
     const list = SNK.bgm.tracks();
     const cur = SNK.bgm.track ? SNK.bgm.track() : '';
-    if (dom.songTitle) dom.songTitle.textContent = t('music.title');
-    if (dom.songSub) dom.songSub.textContent = t('music.subtitle');
-    if (dom.songClose) dom.songClose.textContent = t('music.close');
-    if (!dom.songList) return;
     dom.songList.innerHTML = '';
     for (let i = 0; i < list.length; i++) {
       const tr = list[i];
@@ -2596,14 +2653,75 @@
       b.addEventListener('click', () => {
         SNK.bgm.setTrack(tr.id);
         SNK.bgm.resume();
-        closeSongMenu();
-        showMsg('♪ ' + songLabel(tr), '', 2400);
+        refreshSoundMenu();
+        showMsg('♪ ' + songLabel(tr), '', 1800);
       });
       dom.songList.appendChild(b);
     }
+  }
+
+  const AMB_CYCLE = ['day', 'evening', 'night', 'auto'];
+  function ambIconSvg(kind) {
+    const s = 'fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"';
+    if (kind === 'day' || kind === 'match') {
+      let rays = '';
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4;
+        rays += '<line x1="' + (32 + Math.cos(a) * 17) + '" y1="' + (32 + Math.sin(a) * 17) +
+          '" x2="' + (32 + Math.cos(a) * 25) + '" y2="' + (32 + Math.sin(a) * 25) + '"/>';
+      }
+      return '<svg viewBox="0 0 64 64" ' + s + '><circle cx="32" cy="32" r="11"/>' + rays + '</svg>';
+    }
+    if (kind === 'evening') {
+      return '<svg viewBox="0 0 64 64" ' + s + '><path d="M32 10a22 22 0 0 0 0 44z" fill="currentColor" stroke="none"/><path d="M32 10a22 22 0 0 1 0 44"/></svg>';
+    }
+    if (kind === 'night') {
+      return '<svg viewBox="0 0 64 64" ' + s + '><path d="M40 10a23 23 0 1 0 14 35A19 19 0 0 1 40 10z"/></svg>';
+    }
+    return '<svg viewBox="0 0 64 64" ' + s + '><circle cx="32" cy="32" r="21"/><path d="M32 19v14l10 6"/></svg>';
+  }
+
+  function refreshAmbTime() {
+    if (!dom.ambTimeBtn || !R3D) return;
+    const cur = (R3D.ambience && R3D.ambience()) || 'match';
+    const kind = AMB_CYCLE.indexOf(cur) >= 0 ? cur : (cur === 'match' ? 'match' : 'auto');
+    dom.ambTimeBtn.innerHTML = ambIconSvg(kind);
+    dom.ambTimeBtn.title = t('amb.' + kind);
+    if (dom.ambTimeName) dom.ambTimeName.textContent = t('amb.' + kind);
+  }
+
+  function cycleAmbTime() {
+    if (!R3D || !R3D.setAmbience) return;
+    const cur = (R3D.ambience && R3D.ambience()) || 'match';
+    const idx = AMB_CYCLE.indexOf(cur);
+    const next = idx < 0 ? 'day' : AMB_CYCLE[(idx + 1) % AMB_CYCLE.length];
+    R3D.setAmbience(next);
+    if (dom.ambienceSelect) dom.ambienceSelect.value = next;
+    refreshAmbTime();
+  }
+
+  let soundSolo = false;
+
+  function openSoundMenu(tab, solo) {
+    if (!dom.songOverlay || !SNK.bgm) return;
+    soundSolo = !!solo;
+    const tabsEl = dom.songOverlay.querySelector('.sound-tabs');
+    if (tabsEl) tabsEl.hidden = soundSolo;
+    if (dom.songTitle) {
+      dom.songTitle.textContent = soundSolo
+        ? (tab === 'amb' ? t('sound.amb') : t('music.title'))
+        : t('sound.title');
+    }
+    if (dom.songSub) dom.songSub.textContent = t('music.subtitle');
+    if (dom.songClose) dom.songClose.textContent = t('music.close');
+    setSoundTab(tab || 'master');
+    refreshSoundMenu();
     dom.songOverlay.hidden = false;
     requestAnimationFrame(() => dom.songOverlay.classList.add('show'));
   }
+
+  // 钢琴 = 音乐，窗户 = 环境，各自独立；HUD“声音”才显示三个 tab。
+  function openSongMenu() { openSoundMenu('music', true); }
 
   function closeSongMenu() {
     if (!dom.songOverlay || dom.songOverlay.hidden) return;
@@ -2614,6 +2732,118 @@
   if (dom.songClose) dom.songClose.addEventListener('click', closeSongMenu);
   if (dom.songOverlay) dom.songOverlay.addEventListener('click', (e) => {
     if (e.target === dom.songOverlay) closeSongMenu();
+  });
+  for (let i = 0; i < dom.soundTabs.length; i++) {
+    const b = dom.soundTabs[i];
+    if (b) b.addEventListener('click', () => setSoundTab(b.dataset.tab));
+  }
+  if (dom.soundMasterBtn) dom.soundMasterBtn.addEventListener('click', () => {
+    SNK.bgm.setEnabled(!SNK.bgm.enabled());
+    SNK.bgm.resume();
+    refreshSoundMenu();
+  });
+  if (dom.soundMusicBtn) dom.soundMusicBtn.addEventListener('click', () => {
+    SNK.bgm.setMusicEnabled(!SNK.bgm.musicEnabled());
+    SNK.bgm.resume();
+    refreshSoundMenu();
+  });
+  if (dom.soundPlayBtn) dom.soundPlayBtn.addEventListener('click', () => {
+    SNK.bgm.setMusicEnabled(!SNK.bgm.musicEnabled());
+    SNK.bgm.resume();
+    refreshSoundMenu();
+  });
+  if (dom.soundAmbBtn) dom.soundAmbBtn.addEventListener('click', () => {
+    SNK.bgm.setAmbEnabled(!SNK.bgm.ambEnabled());
+    refreshSoundMenu();
+  });
+  if (dom.soundMasterRange) dom.soundMasterRange.addEventListener('input', () => {
+    SNK.bgm.setVolume(Number(dom.soundMasterRange.value));
+  });
+  if (dom.soundMusicRange) dom.soundMusicRange.addEventListener('input', () => {
+    SNK.bgm.setMusicVolume(Number(dom.soundMusicRange.value));
+  });
+  if (dom.soundAmbRange) dom.soundAmbRange.addEventListener('input', () => {
+    SNK.bgm.setAmbVolume(Number(dom.soundAmbRange.value));
+  });
+  if (dom.soundModes) dom.soundModes.addEventListener('click', (e) => {
+    const b = e.target.closest('.sound-mode');
+    if (!b || !SNK.bgm.setPlayMode) return;
+    SNK.bgm.setPlayMode(b.dataset.mode);
+    refreshSoundMenu();
+  });
+  if (dom.soundFlags) dom.soundFlags.addEventListener('click', (e) => {
+    const b = e.target.closest('.sound-flag');
+    if (!b || !SNK.bgm.setAmbientFlag) return;
+    const key = b.dataset.flag;
+    const cur = SNK.bgm.ambientFlags()[key];
+    SNK.bgm.setAmbientFlag(key, !cur);
+    refreshSoundMenu();
+  });
+  if (dom.ambTimeBtn) dom.ambTimeBtn.addEventListener('click', cycleAmbTime);
+  if (SNK.bgm && SNK.bgm.onchange) SNK.bgm.onchange(refreshSoundMenu);
+
+  // ================================================================
+  // 球杆架：对局设置（项目 + 双方选手）
+  // ================================================================
+  let setupMode = 'classic';
+
+  function syncSetupUI() {
+    if (!dom.setupModes) return;
+    const btns = dom.setupModes.querySelectorAll('.sound-mode');
+    for (let i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('on', btns[i].dataset.mode === setupMode);
+    }
+  }
+
+  function openSetupMenu() {
+    if (!dom.setupOverlay) return;
+    setupMode = G.gameMode;
+    if (dom.setupSeatA && dom.seatASelect) {
+      dom.setupSeatA.innerHTML = dom.seatASelect.innerHTML;
+      dom.setupSeatA.value = dom.seatASelect.value;
+    }
+    if (dom.setupSeatB && dom.seatBSelect) {
+      dom.setupSeatB.innerHTML = dom.seatBSelect.innerHTML;
+      dom.setupSeatB.value = dom.seatBSelect.value;
+    }
+    syncSetupUI();
+    dom.setupOverlay.hidden = false;
+    requestAnimationFrame(() => dom.setupOverlay.classList.add('show'));
+  }
+
+  function closeSetupMenu() {
+    if (!dom.setupOverlay || dom.setupOverlay.hidden) return;
+    dom.setupOverlay.classList.remove('show');
+    setTimeout(() => { dom.setupOverlay.hidden = true; }, 220);
+  }
+
+  function startSetup() {
+    const a = dom.setupSeatA ? dom.setupSeatA.value : 'human';
+    const b = dom.setupSeatB ? dom.setupSeatB.value : 'master';
+    try { localStorage.setItem('snk.seats', JSON.stringify({ a: a, b: b })); } catch (e) { /* ignore */ }
+    if (dom.seatASelect) dom.seatASelect.value = a;
+    if (dom.seatBSelect) dom.seatBSelect.value = b;
+    closeSetupMenu();
+    if (setupMode !== G.gameMode) {
+      if (dom.modeSelect) {
+        dom.modeSelect.value = setupMode;
+        dom.modeSelect.dispatchEvent(new Event('change'));
+      }
+      return;
+    }
+    applySeats();
+  }
+
+  if (dom.setupModes) dom.setupModes.addEventListener('click', (e) => {
+    const b = e.target.closest('.sound-mode');
+    if (!b) return;
+    setupMode = b.dataset.mode;
+    syncSetupUI();
+  });
+  if (dom.setupStart) dom.setupStart.addEventListener('click', startSetup);
+  if (dom.setupClose) dom.setupClose.addEventListener('click', closeSetupMenu);
+  if (dom.setupOverlay) dom.setupOverlay.addEventListener('click', (e) => {
+    if (e.target === dom.setupOverlay) closeSetupMenu();
   });
 
   // ================================================================
@@ -3220,7 +3450,8 @@
     // 第一人称：鼠标相对移动转方向（点台面锁定后不再转）
     if (G.fpView) {
       if (!humanTurn() || powerDragging) return;
-      if (G.state === 'aim' && !G.fpObserve && G.cueBall && G.cueBall.isOnTable() && !G.aimLocked) {
+      if (G.state === 'aim' && !G.fpObserve && G.cueBall && G.cueBall.isOnTable() && !G.aimLocked &&
+          !(R3D && R3D.firstPersonLooking && R3D.firstPersonLooking())) {
         const dx = e.movementX || 0;
         if (dx) G.aimAngle = C.normAngle(G.aimAngle + dx * 0.0026);
       } else if (G.state === 'placing' && G.cueBall && G.cueBall.isOnTable() &&
@@ -3463,7 +3694,8 @@
         return;
       }
       if (!humanTurn() || !G.cueBall || !G.cueBall.isOnTable()) return;
-      if (G.state === 'aim' && !G.aimLocked) {
+      if (G.state === 'aim' && !G.aimLocked &&
+          !(R3D && R3D.firstPersonLooking && R3D.firstPersonLooking())) {
         const dx = tp.clientX - fpLastTouchX;
         fpLastTouchX = tp.clientX;
         if (dx) { G.aimAngle = C.normAngle(G.aimAngle + dx * 0.0035); touchMoved = true; }
@@ -3755,9 +3987,7 @@
       aimHoldT = 0;
       document.body.classList.toggle('precise-mode', G.preciseMode);
       if (SNK.mobile && SNK.mobile.refreshText) SNK.mobile.refreshText();
-      showMsg('Precision', G.preciseMode
-        ? 'Slow mode · aim/power move in fine steps'
-        : 'Normal speed', 2200);
+      showMsg(G.preciseMode ? '精细' : '正常', '', 1200);
       return;
     }
 
@@ -3774,6 +4004,21 @@
       e.preventDefault();
       toggleFpObserve();
       return;
+    }
+
+    // B：瞄准时原地环视（左/右转头，上/下升降），再按一次回正。
+    if ((e.key === 'b' || e.key === 'B') && G.fpView && fpAimActive() && !e.repeat) {
+      e.preventDefault();
+      const on = R3D && R3D.firstPersonLookToggle ? R3D.firstPersonLookToggle() : false;
+      showMsg(on ? '环视' : '瞄准', on ? '转动镜头，出杆方向不变' : '', 1600);
+      return;
+    }
+    if (G.fpView && fpAimActive() && R3D && R3D.firstPersonLooking && R3D.firstPersonLooking()) {
+      const st = (ctrl || G.preciseMode) ? 0.15 : 0.6;
+      if (keyLeft) { e.preventDefault(); R3D.firstPersonLookMove(-st / 0.011, 0); return; }
+      if (keyRight) { e.preventDefault(); R3D.firstPersonLookMove(st / 0.011, 0); return; }
+      if (keyUp) { e.preventDefault(); R3D.firstPersonLookMove(0, -st / 1.8); return; }
+      if (keyDown) { e.preventDefault(); R3D.firstPersonLookMove(0, st / 1.8); return; }
     }
 
     // 第一人称观察视角：A/D/H/L 绕台；W/S/J/K/↑↓ 升降
@@ -3861,9 +4106,7 @@
       G.cueBall.vx = 0; G.cueBall.vy = 0;
       G.cueBall.wx = 0; G.cueBall.wy = 0; G.cueBall.wz = 0;
       updateHUD();
-      showMsg('Placing the cue ball', mobileUI()
-        ? 'Move the white inside the D, then tap Confirm'
-        : 'Drag inside the D, then press Space to confirm', 5000);
+      showMsg('摆球', 'D 区内拖动 · 确认', 2400);
     }
   });
 
@@ -3977,8 +4220,14 @@
     }
     // 池球和斯诺克台面几何不同，切换时重新加载页面让 constants.js
     // 按对应官方尺寸初始化，而不是在运行时硬改所有常量。
+    // 重载必须保留布局参数，否则手机会掉回桌面布局。
     if (val === 'eightball' || val === 'nineball' || C.IS_POOL_TABLE) {
-      window.location.search = '?mode=' + encodeURIComponent(val);
+      const params = new URLSearchParams(location.search);
+      params.set('mode', val);
+      if (document.documentElement.classList.contains('mobile') && !params.has('layout')) {
+        params.set('layout', 'mobile');
+      }
+      window.location.search = '?' + params.toString();
       return;
     }
     G.gameMode = val;
@@ -4032,6 +4281,12 @@
     G.aiVs = bothAI() ? 'on' : 'off';
     if (dom.seatASelect) dom.seatASelect.value = G.players[0].type === 'human' ? 'human' : G.players[0].level;
     if (dom.seatBSelect) dom.seatBSelect.value = G.players[1].type === 'human' ? 'human' : G.players[1].level;
+    try {
+      localStorage.setItem('snk.seats', JSON.stringify({
+        a: dom.seatASelect ? dom.seatASelect.value : 'human',
+        b: dom.seatBSelect ? dom.seatBSelect.value : 'master',
+      }));
+    } catch (e) { /* ignore */ }
     if (G.aiVs === 'off') G.paused = false;
     if (SNK.bgm) SNK.bgm.duck(G.paused);     // 换座位一律解除降音
 
@@ -4439,9 +4694,7 @@
     if (!G.fpView) return false;
     G.fpObserve = !G.fpObserve;
     if (G.fpObserve) setAimLock(false, true);
-    showMsg('View', G.fpObserve
-      ? 'Observation view · A/D or D-pad orbit · W/S height · V back to shot'
-      : 'Shot view · A/D aim · W/S power', 3000);
+    showMsg(G.fpObserve ? '环视' : '瞄准', '', 1600);
     if (SNK.mobile && SNK.mobile.refreshText) SNK.mobile.refreshText();
     return true;
   }
@@ -4459,7 +4712,7 @@
     if (on) {
       if (!use3d) toggle3d();
       if (!use3d || !R3D || !R3D.on || !R3D.setFirstPerson) {
-        showMsg('3D unavailable', 'First person needs WebGL / three.js', 2600);
+        showMsg('3D 不可用', '需要 WebGL', 2000);
         return;
       }
       setOrbitView(false);
@@ -4469,11 +4722,7 @@
       refreshViewClass();
       document.body.classList.add('fp-view');
       if (dom.fpBtn) dom.fpBtn.textContent = fpBtnText();
-      showMsg('First person', G.state === 'placing'
-        ? 'Move the cue ball with the D-pad or by dragging · tap Confirm when done'
-        : (mobileUI()
-          ? 'Drag or D-pad to aim · ↑/↓ power · Observe view in the menu · tap Shoot'
-          : 'A/D aim · W/S power · Shift spin · Ctrl slow · V observation view · Space/Shoot to play'), 4200);
+      showMsg('第一人称', G.state === 'placing' ? '拖动摆球 · 确认' : '拖动瞄准 · B 环视', 2200);
     } else {
       G.fpView = false;
       if (R3D && R3D.setFirstPerson) R3D.setFirstPerson(false);
@@ -4484,16 +4733,20 @@
     }
     refreshFpBtn();
     refreshOrbitBtn();
+    if (SNK.mobile && SNK.mobile.refreshText) SNK.mobile.refreshText();
     scheduleFit();
   }
 
   function orbitBtnText() {
+    if (G.fpView) return t('ui.freeView');
     return orbitView ? t('ui.topView') : t('ui.orbit');
   }
 
   function refreshOrbitBtn() {
     if (!dom.orbitBtn) return;
-    const show = use3d && !spectate() && !G.fpView && R3D && R3D.available();
+    // 第一人称里也要留着这个按钮：一键切回 3D 自由视图，
+    // 不用先退到 2D/俯视再进 Orbit。
+    const show = use3d && !spectate() && R3D && R3D.available();
     dom.orbitBtn.style.display = show ? '' : 'none';
     dom.orbitBtn.textContent = orbitBtnText();
   }
@@ -4509,15 +4762,13 @@
       // 轨道视角里没有"点台面锁定"这个动作（左键要留给镜头拖拽），
       // 所以进来先解锁，悬停即瞄准；出去后维持正常锁定逻辑。
       setAimLock(false, true);
-      showMsg('Orbit view', mobileUI()
-        ? 'Drag to orbit · D-pad ←/→ orbit · ↑/↓ height · Shoot to play'
-        : 'Move mouse to aim · drag to look around · wheel zoom · Space/Shoot to play · C reset · Esc top view', 4200);
+      showMsg('环绕视角', '拖动看四周 · 滚轮缩放', 2200);
     }
   }
 
   function toggle3d() {
     if (!canvas3d || !R3D || !R3D.available()) {
-      showMsg('3D unavailable', 'three.js not found, or this browser has no WebGL', 2600);
+      showMsg('3D 不可用', '需要 WebGL', 2000);
       return;
     }
     if (!use3d && !R3D.on) {
@@ -4633,8 +4884,20 @@
     }, { passive: false });
 
     canvas.addEventListener('pointerdown', e => {
-      // 第一人称击球后 / AI 回合：拖动绕球台（180cm 高度）
+      // 第一人称击球后 / AI 回合：先看有没有点到可互动物件，再开始拖动环视。
       if (G.fpView && fpOrbitActive()) {
+        if (R3D && R3D.pokeObject && e.button === 0) {
+          const poked = R3D.pokeObject(e.clientX, e.clientY);
+          if (poked) {
+            if (poked === 'board') openBoard(null);
+            else if (poked === 'piano') openSongMenu();
+            else if (poked === 'window') openSoundMenu('amb', true);
+            else if (poked === 'rack') openSetupMenu();
+            else if (poked === 'calendar' || poked === 'clock') openCalendar();
+            e.preventDefault();
+            return;
+          }
+        }
         fpDrag = true; fpLX = e.clientX; fpLY = e.clientY;
         document.body.classList.add('dragging');
         try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
@@ -4653,6 +4916,8 @@
         if (poked) {
           if (poked === 'board') openBoard(null);
           else if (poked === 'piano') openSongMenu();
+          else if (poked === 'window') openSoundMenu('amb', true);
+          else if (poked === 'rack') openSetupMenu();
           else if (poked === 'calendar' || poked === 'clock') openCalendar();
           e.preventDefault();
           return;
@@ -4718,17 +4983,16 @@
   }
 
   if (dom.soundBtn && SNK.bgm) {
+    // 一个入口进子菜单：总开关、主音量、音乐、环境都在里面。
+    // 首次点击同时负责解锁 AudioContext。
     dom.soundBtn.addEventListener('click', () => {
-      // 开关已经是"开"、但浏览器还没解锁音频时（页面刚打开、尚未有用户手势），
-      // 这一下应该用来 resume()，而不是把声音关掉。
-      if (SNK.bgm.enabled() && !SNK.bgm.unlocked()) {
-        SNK.bgm.resume();
-      } else {
-        SNK.bgm.setEnabled(!SNK.bgm.enabled());
-        SNK.bgm.resume();
-      }
+      SNK.bgm.resume();
+      openSoundMenu('master');
       refreshSoundUI();
     });
+    // 旧的两个快捷控件收进子菜单，避免控制条越来越长。
+    if (dom.bgmBtn) dom.bgmBtn.style.display = 'none';
+    if (dom.volRange) dom.volRange.style.display = 'none';
     if (dom.bgmBtn) {
       dom.bgmBtn.addEventListener('click', () => {
         SNK.bgm.setMusicEnabled(!SNK.bgm.musicEnabled());
@@ -4771,7 +5035,10 @@
     dom.ambienceSelect.addEventListener('change', () => {
       R3D.setAmbience(dom.ambienceSelect.value);
     });
-    if (R3D.onAmbience) R3D.onAmbience((name) => { dom.ambienceSelect.value = name; });
+    if (R3D.onAmbience) R3D.onAmbience((name) => {
+      dom.ambienceSelect.value = name;
+      refreshAmbTime();
+    });
     refreshAmbienceUI();
   }
 
@@ -4884,6 +5151,38 @@
     const spinHint = document.querySelector('.spin-hint');
     if (spinHint) spinHint.innerHTML = t('ui.spinHint').replace(/\n/g, '<br>');
     if (dom.volRange) dom.volRange.title = t('ui.volume');
+    // 声音子菜单的中英文字
+    if (dom.songTitle && !soundSolo) dom.songTitle.textContent = t('sound.title');
+    if (dom.songSub) dom.songSub.textContent = t('music.subtitle');
+    if (dom.soundTabs[0]) dom.soundTabs[0].textContent = t('sound.master');
+    if (dom.soundTabs[1]) dom.soundTabs[1].textContent = t('sound.music');
+    if (dom.soundTabs[2]) dom.soundTabs[2].textContent = t('sound.amb');
+    const soundLabels = document.querySelectorAll('#songOverlay .sound-label');
+    const labelKeys = ['sound.sound', 'sound.volume', 'sound.amb', 'sound.volume',
+      'sound.time'];
+    for (let i = 0; i < soundLabels.length; i++) {
+      if (labelKeys[i]) soundLabels[i].textContent = t(labelKeys[i]);
+    }
+    const modes = document.querySelectorAll('#soundModes .sound-mode');
+    if (modes[0]) modes[0].title = t('sound.loop');
+    if (modes[1]) modes[1].title = t('sound.seq');
+    if (modes[2]) modes[2].title = t('sound.shuffle');
+    const flagKeys = ['city', 'chatter', 'cars', 'horns', 'sirens'];
+    const flags = document.querySelectorAll('.sound-flag');
+    for (let i = 0; i < flags.length; i++) flags[i].textContent = t('sound.' + flagKeys[i]);
+    if ($('setupTitle')) $('setupTitle').textContent = t('setup.title');
+    const setupLabels = document.querySelectorAll('.setup-card .sound-label');
+    const setupKeys = ['setup.mode', 'setup.seat1', 'setup.seat2'];
+    for (let i = 0; i < setupLabels.length; i++) {
+      if (setupKeys[i]) setupLabels[i].textContent = t(setupKeys[i]);
+    }
+    if ($('setupStart')) $('setupStart').textContent = t('setup.start');
+    if ($('setupClose')) $('setupClose').textContent = t('setup.close');
+    const setupModes = document.querySelectorAll('#setupModes .sound-mode');
+    const setupModeKeys = ['mode.snooker', 'mode.eight', 'mode.nine', 'mode.clearance', 'mode.respotted'];
+    for (let i = 0; i < setupModes.length; i++) {
+      if (setupModeKeys[i]) setupModes[i].textContent = t(setupModeKeys[i]);
+    }
     if (dom.sumRematch) dom.sumRematch.textContent = t('summary.rematch');
     if (dom.sumClose) dom.sumClose.textContent = t('summary.close');
     refreshBoard3D(loadBoard());
@@ -4948,13 +5247,25 @@
     publicState: publicState,
     showMsg: showMsg,
     toggle3d: toggle3d,
+    setOrbit: function (on) { setOrbitView(on); },
     setFirstPerson: setFirstPerson,
     isFirstPerson: function () { return !!G.fpView; },
+    isFpAim: function () { return fpAimActive(); },
+    fpLookToggle: function () {
+      if (!R3D || !R3D.firstPersonLookToggle) return false;
+      return R3D.firstPersonLookToggle();
+    },
+    fpLookStart: function () { if (R3D && R3D.firstPersonLookStart) R3D.firstPersonLookStart(); },
+    fpLookMove: function (dx, dy) { if (R3D && R3D.firstPersonLookMove) R3D.firstPersonLookMove(dx, dy); },
+    fpLookEnd: function () { if (R3D && R3D.firstPersonLookEnd) R3D.firstPersonLookEnd(); },
     is3d: function () { return use3d; },
     refreshViewClass: refreshViewClass,
     toggleFpObserve: toggleFpObserve,
     openSongMenu: openSongMenu,
     closeSongMenu: closeSongMenu,
+    openSoundMenu: openSoundMenu,
+    openSetupMenu: openSetupMenu,
+    closeSetupMenu: closeSetupMenu,
     openCalendar: openCalendar,
     closeCalendar: closeCalendar,
     isFpObserve: function () { return !!G.fpObserve; },
@@ -4980,9 +5291,12 @@
     chat: function (seat, category, ctx) { return say(seat, category, ctx); },
   };
 
-  // 起始座位：座位 1 = Human，座位 2 = 大师 147（跟改版前一致）
-  if (dom.seatASelect) dom.seatASelect.value = 'human';
-  if (dom.seatBSelect) dom.seatBSelect.value = 'master';
+  // 起始座位：默认 1=Human、2=大师 147；从球杆架菜单选过的组合要跨 8/9 球
+  // 重载保留，所以先读 localStorage。
+  let savedSeats = null;
+  try { savedSeats = JSON.parse(localStorage.getItem('snk.seats') || 'null'); } catch (e) { /* ignore */ }
+  if (dom.seatASelect) dom.seatASelect.value = (savedSeats && savedSeats.a) || 'human';
+  if (dom.seatBSelect) dom.seatBSelect.value = (savedSeats && savedSeats.b) || 'master';
   applySeats();
   applyLanguage();
 
@@ -4991,7 +5305,14 @@
     if (!R3D || !R3D.available()) dom.viewBtn.style.display = 'none';
   }
   if (dom.orbitBtn) {
-    dom.orbitBtn.addEventListener('click', () => setOrbitView(!orbitView));
+    dom.orbitBtn.addEventListener('click', () => {
+      if (G.fpView) {
+        setFirstPerson(false);
+        setOrbitView(true);
+        return;
+      }
+      setOrbitView(!orbitView);
+    });
   }
   if (dom.fpBtn) {
     dom.fpBtn.addEventListener('click', () => setFirstPerson(!G.fpView));

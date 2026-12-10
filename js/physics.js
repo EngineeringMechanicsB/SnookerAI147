@@ -222,6 +222,9 @@
   }
 
   function potBall(b, ev) {
+    // 入袋瞬间的速度要先记下来：下一行就清零了，动画需要它决定下坠快慢。
+    const sp = Math.hypot(b.vx || 0, b.vy || 0);
+    const vx = b.vx || 0, vy = b.vy || 0;
     b.potted = true;
     b.active = false;
     b.vx = 0; b.vy = 0;
@@ -230,8 +233,8 @@
     b.px = b.x; b.py = b.y;
     ev.potted.push(b.label);
     // 视觉层用的旁路：只有真实对局的 ev 带这个数组；sim/AI 的 ev 没有，
-    // 所以不影响搜索和跑分。记录球对象 + 捕获点，供落袋动画使用。
-    if (ev.pottedBalls) ev.pottedBalls.push(b);
+    // 所以不影响搜索和跑分。记录球对象 + 捕获点 + 入袋速度，供落袋动画使用。
+    if (ev.pottedBalls) ev.pottedBalls.push({ ball: b, x: b.x, y: b.y, speed: sp, vx: vx, vy: vy });
     return true;
   }
 

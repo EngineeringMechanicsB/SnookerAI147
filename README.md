@@ -25,15 +25,16 @@ never sniffs the user agent or pointer type.
 - **AI and practice tools** — Novice → Master 147, five player profiles, weighted
   shot selection, a three-point planner and a 15-step tutorial with auto demos.
 - **Three views** — 2D top view, 3D top view, 3D orbit, and a first-person view
-  at eye height behind the cue ball (45–75 cm back; 1.80 m observation orbit
-  after the shot).
+  at eye height behind the cue ball (45–75 cm back). After the shot the camera
+  rises in place, keeps the cue ball framed, and lets you look around.
 - **A living room** — frosted mosaic window with day/night sky and street
   silhouettes; sun shafts, curtains, dust, bokeh, car headlights and sirens;
-  random café tables, chairs, bottles, glasses, ashtrays and fruit each frame.
-- **Music** — 9 complete public-domain piano pieces (Für Elise, Moonlight,
-  Canon, Clair de Lune, Chopin, Gymnopédie, The Entertainer, Blue Danube, Ode to
-  Joy) plus procedural jazz and original lounge tracks. Click the upright piano
-  to open the music menu.
+  randomised café tables, chairs, bottles, fruit, wall art and a stocked back
+  bar every game.
+- **Music and sound** — 20 tracks: 14 complete public-domain pieces (Für Elise,
+  Moonlight, Satie, Chopin, Debussy, The Entertainer, Blue Danube…) plus
+  procedural jazz and original lounge. The piano opens music; the window opens
+  ambience; the cue rack opens table setup.
 - **Mobile** — full-screen 3D room in Orbit / first person, frosted side rails,
   virtual D-pad, spin pad, D-zone cue-ball placement, portrait and landscape.
 - **Offline extras** — Web Audio SFX/ambience, autosave + three manual slots,
@@ -44,8 +45,9 @@ never sniffs the user agent or pointer type.
 ![First-person observation view](docs/screenshots/first-person.png)
 
 The first-person camera sits behind the cue ball, pulls back to 75 cm when a
-rest is needed, and rises to 1.80 m after the shot. `V` switches between shot
-and observation views.
+rest is needed, and rises in place after the shot without swinging around.
+Hold `B` (or drag the mobile `Fine` key) to look around without changing the
+shot angle.
 
 ## Atmosphere
 
@@ -54,7 +56,7 @@ and observation views.
 The window is a 2×2 frosted-glass pane. Sun shafts enter through the panes at
 the current time-of-day angle; at night, passing cars throw white, yellow or
 blue headlight beams into the room, sirens alternate red/blue, and the café
-furniture is re-dealt every frame.
+furniture and wall art are re-dealt every game.
 
 ## On mobile
 

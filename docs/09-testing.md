@@ -244,7 +244,7 @@ SNK.game.showSummary(0, false);
 | `test-mobile-modes.js` | 手机顶视/Orbit/FP/观察/退出 |
 | `test-desktop-regress.js` | 桌面 HUD/画布尺寸 |
 | `test-console.js` | 新功能一轮操作后无 pageerror/console.error |
-| `test-all-load.js` | 15 首 BGM 全加载 + 菜单项数 |
+| `test-all-load.js` | 20 首 BGM 全加载 + 菜单项数 |
 | `test-events-play.js` / `test-events-count.js` | 完整 MIDI 曲目真的在排音符 |
 | `test-song-menu.js` / `test-piano-mobile-menu.js` | 钢琴点击 → 选曲 → 切曲 |
 | `test-calendar.js` | 挂历弹层/今天/天数 |

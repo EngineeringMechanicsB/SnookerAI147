@@ -30,7 +30,9 @@
 | 需求 | 首选文件 | 关键函数 / 锚点 |
 |---|---|---|
 | 桌面/手机布局 | `js/main.js`, `js/mobile.js`, `css/mobile.css` | `refreshViewClass`, `enterMobile`, `layout` |
-| 第一人称相机 | `js/render3d.js` | `updateFirstPerson`, `camFP`, `fpOrb` |
+| 第一人称相机 | `js/render3d.js` | `updateFirstPerson`, `camFP`, `fpMode`, `firstPersonLook*` |
+| 声音子菜单 | `js/bgm.js` + `js/main.js` | `openSoundMenu`, `setAmbientFlag`, `setPlayMode` |
+| 对局设置（球杆架） | `js/render3d.js` + `js/main.js` | `buildCueRack`, `openSetupMenu`, `snk.seats` |
 | 3D 窗/光柱/窗帘/车灯 | `js/render3d.js` | `buildWindow`, `updateShafts`, `buildCurtains`, `spawnHeadlight` |
 | 3D 家具/桌面小物件 | `js/render3d.js` | `buildCafeSet`, `makeGlass`, `makeBottle`, `makeAshtray` |
 | 钢琴/BGM 菜单 | `js/render3d.js` + `js/main.js` + `js/bgm.js` | `buildPiano`, `openSongMenu`, `SNK.bgm` |
@@ -57,7 +59,7 @@
    `C:\Users\Administrator\Desktop\Snooker截图\`。
 7. **改文档**：行为/接口/坑变化时同步 `docs/` 与 `docs/ai/`；README 只放概览。
 
-## 功能现状（2026-12-09）
+## 功能现状（2026-12-10）
 
 | 模块 | 状态 | 备注 |
 |---|---|---|
@@ -67,7 +69,7 @@
 | 2D / 3D 顶视 / Orbit / 第一人称 | 稳定 | 手机全屏房间已验证 |
 | 手机横/竖布局、D-pad、摆球 | 稳定 | 不读 UA，显式切换 |
 | 3D 房间（窗/光柱/车灯/窗帘/随机家具/钢琴/HDR） | 稳定 | 性能靠 draw call，低端 GPU 可能掉帧 |
-| BGM（15 首） / SFX / 环境声 | 稳定 | 完整曲目为合成器音色；无音频文件 |
+| BGM（20 首） / SFX / 环境声 | 稳定 | 完整曲目为合成器音色；无音频文件 |
 | 选曲 / 挂历 / 排行榜弹层 | 稳定 | 手机横竖屏已适配 |
 | 相机碰撞 | 稳定 | 天花板不封顶是刻意取舍 |
 | README / docs / docs/ai | 完成 | 截图已换新；文档随行为同步 |
@@ -77,5 +79,5 @@
 - 没有 bloom 后处理；HDR 仅 ACES + 环境反射。
 - 完整 MIDI 曲目不还原踏板/左右手，密集曲目手机端更吃力。
 - 随机家具是规则化采样，不是物理模拟；极端种子仍可能轻微视觉重叠。
-- `.git` 已恢复，远端 main 最新 `e8793ed`；本地 `backup/`、`dist/`、`tmp/` 已忽略。
+- `.git` 已恢复，远端 main 最新 `427e396`；本地 `backup/`、`dist/`、`tmp/` 已忽略。
 

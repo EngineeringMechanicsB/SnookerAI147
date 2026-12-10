@@ -23,7 +23,17 @@ C:/Users/Administrator/AppData/Local/ms-playwright/chromium-1243/chrome-win64/ch
 | `test-mobile-modes.js` | 手机顶视 / Orbit / FP / 观察视图 / 退出 |
 | `test-desktop-regress.js` | 桌面 HUD/画布尺寸/无 D-pad |
 | `test-console.js` | 新功能一轮操作后的 pageerror / console.error |
-| `test-all-load.js` | 15 首 BGM 全部加载、菜单项数量 |
+| `test-all-load.js` | 20 首 BGM 全部加载、菜单项数量 |
+| `test-fp-cam-v2.js` / `test-fp-track.js` / `test-fp-return.js` | 第一人称原地升高、只转镜头跟随、回位 |
+| `test-fp-fine.js` | 手机 Fine 按住拖动环视、松手回弹、轻点仍是精度 |
+| `test-sound-menu.js` | 声音三页、音量/播放模式/逐项开关 |
+| `test-setup-window.js` | 球杆架设置、8 球重载后选手保留 |
+| `test-audio-v2.js` | 环境声事件、20 首曲目切换无异常 |
+| `test-mobile-mode-reload.js` | 手机切 8/9 球后仍保持 `layout=mobile` |
+| `test-sound-v3.js` | 音乐播放器布局、播放/暂停、时间钮轮换 |
+| `test-fp-orbit-poke.js` | 第一人称“3D 自由视图”按钮、FP 内点击物件 |
+| `test-fp-orbit-free.js` | 非击球回合方向键绕台/升降、钢琴/窗户 solo 菜单 |
+| `test-fp-fine-free.js` | 手机 Fine 在自由环视下当摇杆 |
 | `test-events-play.js` | 完整 MIDI 曲目播放，无异常 |
 | `test-events-count.js` | 用 Oscillator 计数确认事件真的在排 |
 | `test-song-menu.js` | 点钢琴开菜单、选中切曲 |
@@ -57,7 +67,8 @@ JSON/数据文件不适用；`js/music/*.js` 也是普通脚本，同样要过 `
 统一输出到 `C:\Users\Administrator\Desktop\Snooker截图\`（用户验收用）。
 仓库内 README 用图在 `docs/screenshots/`。
 
-生成 README 图：`tmp/shots-readme-final.js`
+生成 README 图：`tmp/shots-readme-final.js`（hero/atmosphere/mobile/选曲）；
+第一人称图用 `tmp/shot-fp-readme-v3.js`（旧脚本的绕台参数已经过时）。
 
 - 用 `deviceScaleFactor: 2/3` + `locator('#canvasFit').boundingBox()` **裁掉
   页面黑边**；不要整页 1440×900 直接塞进 Markdown。
@@ -79,6 +90,20 @@ ffmpeg -y -framerate 8 -i tmp/gif-orbit-final/f%03d.jpg \
 ```
 
 GIF 超过 4MB 就降宽度/颜色，不要把 6MB 的文件提交进仓库。
+
+## 4b. 发到手机测试
+
+手机用 USB 连接、开启 ADB 时：
+
+```bash
+mkdir -p dist/mobile-test
+cp index.html dist/mobile-test/
+cp -r css js vendor dist/mobile-test/
+MSYS2_ARG_CONV_EXCL='*' adb shell mkdir -p /sdcard/Download/SnookerAI147
+MSYS2_ARG_CONV_EXCL='*' adb push dist/mobile-test/. /sdcard/Download/SnookerAI147/
+```
+
+`dist/` 已在 `.gitignore`；只推运行文件，不推 docs/tmp/backup。
 
 ## 5. README / 文档更新检查
 
@@ -127,7 +152,7 @@ GIF 超过 4MB 就降宽度/颜色，不要把 6MB 的文件提交进仓库。
 ## 7. 备份与 Git
 
 - 没有版本控制的项目，改前复制到 `backup/<日期>-<主题>/`。
-- `.git` 已于 2026-12-09 从远端接回，远端 main 最新 `e8793ed`。发布前先 `git status`；`backup/`、`dist/`、`tmp/`、`index.original.html`、`screenshot.jpg` 已在 `.gitignore`。
+- `.git` 已于 2026-12-09 从远端接回，远端 main 最新 `427e396`。发布前先 `git status`；`backup/`、`dist/`、`tmp/`、`index.original.html`、`screenshot.jpg` 已在 `.gitignore`。
 - 不自动 push，除非用户明确要求。
 
 ## 8. 文件大小 / 资源

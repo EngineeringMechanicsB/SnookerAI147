@@ -26,6 +26,11 @@ js/music/chopin-nocturne.js
 js/music/clair-de-lune.js
 js/music/moonlight.js
 js/music/entertainer.js
+js/music/gymnopedie-2.js
+js/music/gymnopedie-3.js
+js/music/gnossienne-2.js
+js/music/gnossienne-3.js
+js/music/chopin-nocturne-op9-no1.js
 ```
 
 `index.html` 里所有 `js/music/*.js` 必须排在 `js/bgm.js` **之前**。
@@ -51,9 +56,16 @@ master ← musicBus（BGM）
                          └→ sfxVerbSend → sfxVerb（0.16s 程序卷积）→ master
 ```
 
-- `S = { on, music, vol }`，持久化在 `localStorage['snk.audio.v2']`。
+- `S = { on, music, vol, musicVol, ambVol, ambOn, playMode, amb:{city,chatter,cars,horns,sirens} }`，
+  持久化在 `localStorage['snk.audio.v2']`；旧存档缺字段时用默认值。
+- 默认 `ambVol=0.65`（比旧版环境声低 35%），音乐/环境各有独立音量。
 - `duck(on)` 在弹窗/结算时压低音乐；`setEnabled` / `setMusicEnabled` /
-  `setVolume` 会 `refreshBusLevels()` 并 `notify()`。
+  `setVolume` / `setMusicVolume` / `setAmbVolume` / `setAmbEnabled` /
+  `setAmbientFlag` 会 `refreshBusLevels()` 并 `notify()`。
+- `playMode`：`loop`（单曲循环）/`seq`（顺序）/`shuffle`（随机）。
+  完整 MIDI 在 `eventsTick` 一轮结束时切歌；写谱/爵士按小节数计一轮。
+- 环境单次事件按 `amb` 开关过滤；关警笛后 `windowEvent('siren')` 也不会触发，
+  所以红蓝警灯一起消失。
 - SFX：`sfxCue`、`sfxBall`、`sfxCushion`、`sfxPot`，由 `main.js` 的
   `strike`/碰撞/落袋事件调用。碰撞用 `queueHits()` 合批，避免一杆几十个声音。
 
@@ -162,6 +174,21 @@ SNK.render3d.windowEvent(kind, pan);
 `render3d.windowEvent()` 会画窗外车/人/鸟剪影，并在 `evening/night` 触发
 `spawnHeadlight(siren, pan)`（26–60s 冷却）。这样**声音和灯光是同一个事件**，
 不会出现“有喇叭没车灯”。调试可直接调 `SNK.render3d.windowEvent('car', -1)`。
+
+### 7.1 音色要点（2026-12 改）
+
+- 钢琴 `pianoNote()`：5 个正弦谐波，比例 1/2.003/3.008/4.017/5.031
+  （轻微非谐性），每个谐波独立衰减；力度同时改音量与低通亮度。
+  别再改回“两个三角波”，那会变成电钢琴。
+- 轿车喇叭 `hornVoice()`：约 390–460Hz + 1.26 倍（大三度）双音，
+  各带 1/2/3 次谐波；20ms 起音、尾部 1.5% 下滑；远处用 900Hz 低通。
+- 警笛 `synthSiren()`：60% 走双音 hi-lo（660/880Hz 交替），40% 走慢滑音；
+  两种都保留，别再删成单一版本。
+- 击球 `sfxBall()`：参考公开台球录音，最终取约 1.45–1.80kHz 模态
+  （2.4kHz 以上太薄）+ 92–420Hz 低频“力道”层 + 3–7kHz 接触瞬态；
+  整体增益比上一版降低约 25%，`vol/rate` 仍由碰撞速度决定。
+- 环境事件有逐项开关：`city/chatter/cars/horns/sirens`。关掉某一类后
+  该事件不排、不触发对应窗景/车灯。
 
 ## 8. 已知限制 / 坑
 

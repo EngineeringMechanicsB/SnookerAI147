@@ -171,6 +171,42 @@
   }
 
   menuBtn.addEventListener('click', openMenu);
+
+  // 手机上第一人称入口不再只藏在抽屉里：收起侧栏也留一个 1P 快捷按钮。
+  const fpQuickBtn = $('mobileFpBtn');
+  function refreshFpQuick() {
+    if (!fpQuickBtn || !SNK.game) return;
+    const on = !!SNK.game.isFirstPerson && SNK.game.isFirstPerson();
+    fpQuickBtn.classList.toggle('on', on);
+    fpQuickBtn.textContent = '1P';
+  }
+  if (fpQuickBtn) {
+    fpQuickBtn.addEventListener('click', function (e) {
+      e.preventDefault();
+      if (!SNK.game) return;
+      SNK.game.setFirstPerson(!SNK.game.isFirstPerson());
+      refreshFpQuick();
+    });
+    refreshFpQuick();
+  }
+
+  // 手机常驻 3D 快捷按钮：第一人称 / 顶视都能一键进自由视图，不用翻抽屉。
+  const orbitQuickBtn = $('mobileOrbitBtn');
+  function refreshOrbitQuick() {
+    if (!orbitQuickBtn) return;
+    orbitQuickBtn.classList.toggle('on', document.body.classList.contains('orbit-view'));
+  }
+  if (orbitQuickBtn) {
+    orbitQuickBtn.addEventListener('click', function (e) {
+      e.preventDefault();
+      if (!SNK.game) return;
+      if (SNK.game.isFirstPerson()) SNK.game.setFirstPerson(false);
+      if (SNK.game.setOrbit) SNK.game.setOrbit(true);
+      refreshOrbitQuick();
+      refreshFpQuick();
+    });
+    refreshOrbitQuick();
+  }
   if (closeBtn) closeBtn.addEventListener('click', closeMenu);
   if (scrim) scrim.addEventListener('click', closeMenu);
 
@@ -232,8 +268,48 @@
     if (fineBtn) fineBtn.classList.toggle('on', !!on);
   }
   if (fineBtn) {
+    // 第一人称瞄准时：按住 Fine 拖动 = 原地环视/升降，出杆角不变。
+    // 位移不到阈值仍按“轻点”处理，保留原来的精度切换。
+    let fineDrag = null;
+    let fineMoved = false;
+    let fineSuppress = false;
+    // 击球时原地看、非击球回合绕台；两种都走 Fine 摇杆。
+    const fpCanLook = () => SNK.game && SNK.game.isFirstPerson && SNK.game.isFirstPerson();
+
+    fineBtn.addEventListener('pointerdown', function (e) {
+      if (!fpCanLook()) return;
+      fineDrag = { x: e.clientX, y: e.clientY };
+      fineMoved = false;
+      if (SNK.game.fpLookStart) SNK.game.fpLookStart();
+      try { fineBtn.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      e.preventDefault();
+    });
+    fineBtn.addEventListener('pointermove', function (e) {
+      if (!fineDrag) return;
+      const dx = e.clientX - fineDrag.x;
+      const dy = e.clientY - fineDrag.y;
+      if (Math.abs(dx) + Math.abs(dy) > 4) fineMoved = true;
+      if (fineMoved && SNK.game.fpLookMove) SNK.game.fpLookMove(dx, dy);
+      fineDrag.x = e.clientX;
+      fineDrag.y = e.clientY;
+      e.preventDefault();
+    });
+    const fineEnd = function (e) {
+      if (!fineDrag) return;
+      fineDrag = null;
+      if (SNK.game.fpLookEnd) SNK.game.fpLookEnd();
+      if (fineMoved) {
+        fineSuppress = true;
+        setTimeout(function () { fineSuppress = false; }, 350);
+      }
+      if (e) e.preventDefault();
+    };
+    fineBtn.addEventListener('pointerup', fineEnd);
+    fineBtn.addEventListener('pointercancel', fineEnd);
+
     fineBtn.addEventListener('click', function (e) {
       e.preventDefault();
+      if (fineSuppress) { fineSuppress = false; return; }
       if (SNK.game && SNK.game.togglePrecise) setFineUI(SNK.game.togglePrecise());
     });
   }
@@ -488,6 +564,8 @@
     if (hudToggle) hudToggle.setAttribute('aria-expanded', String(!document.body.classList.contains('side-collapsed')));
     if (fineBtn) fineBtn.textContent = t('mobile.fine');
     if (fineBtn && SNK.game && SNK.game.isPrecise) setFineUI(SNK.game.isPrecise());
+    refreshFpQuick();
+    refreshOrbitQuick();
     if (hideBtn) hideBtn.textContent = t('mobile.hideUi');
     if (observeBtn) {
       const fp = !!(SNK.game && SNK.game.isFirstPerson && SNK.game.isFirstPerson());

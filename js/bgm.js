@@ -27,7 +27,12 @@
   // ----------------------------------------------------------------
   //  状态与持久化
   // ----------------------------------------------------------------
-  const S = { on: false, music: true, vol: 0.7 };
+  const S = {
+    on: false, music: true, vol: 0.7,
+    musicVol: 1.0, ambVol: 0.65, ambOn: true,
+    playMode: 'loop',                 // loop | seq | shuffle
+    amb: { city: true, chatter: true, cars: true, horns: true, sirens: true },
+  };
   const listeners = [];
 
   let ctx = null;
@@ -45,13 +50,25 @@
       if (typeof o.on === 'boolean') S.on = o.on;
       if (typeof o.music === 'boolean') S.music = o.music;
       if (typeof o.vol === 'number') S.vol = Math.min(1, Math.max(0, o.vol));
+      if (typeof o.musicVol === 'number') S.musicVol = Math.min(1, Math.max(0, o.musicVol));
+      if (typeof o.ambVol === 'number') S.ambVol = Math.min(1, Math.max(0, o.ambVol));
+      if (typeof o.ambOn === 'boolean') S.ambOn = o.ambOn;
+      if (o.playMode === 'seq' || o.playMode === 'shuffle' || o.playMode === 'loop') S.playMode = o.playMode;
+      if (o.amb && typeof o.amb === 'object') {
+        for (const k of ['city', 'chatter', 'cars', 'horns', 'sirens']) {
+          if (typeof o.amb[k] === 'boolean') S.amb[k] = o.amb[k];
+        }
+      }
     }
   } catch (e) { /* 读不到就用默认值 */ }
 
   function save() {
     try {
-      window.localStorage.setItem('snk.audio.v2',
-        JSON.stringify({ on: S.on, music: S.music, vol: S.vol }));
+      window.localStorage.setItem('snk.audio.v2', JSON.stringify({
+        on: S.on, music: S.music, vol: S.vol,
+        musicVol: S.musicVol, ambVol: S.ambVol, ambOn: S.ambOn,
+        playMode: S.playMode, amb: S.amb,
+      }));
     }
     catch (e) { /* 存不了不影响本局 */ }
   }
@@ -142,8 +159,8 @@
   function refreshBusLevels() {
     if (!ctx) return;
     const duck = ducked ? 0.25 : 1;
-    rampTo(musicBus, (S.on && S.music) ? MUSIC_LEVEL * duck : 0, 0.35);
-    rampTo(ambBus, S.on ? AMB_LEVEL * duck : 0, 0.6);
+    rampTo(musicBus, (S.on && S.music) ? MUSIC_LEVEL * S.musicVol * duck : 0, 0.35);
+    rampTo(ambBus, (S.on && S.ambOn) ? AMB_LEVEL * S.ambVol * duck : 0, 0.6);
     master.gain.setTargetAtTime(clamp01(S.vol), ctx.currentTime, 0.05);
   }
 
@@ -274,10 +291,10 @@
     const t = now() + 0.001;
     const amp = Math.min(1, clamp01(vol));
     const k = Math.max(0.76, Math.min(1.34, rate || 1));
-    // 真实碰撞的"咔"主要落在 0.8~2.2kHz，且只有几毫秒。
-    // 这里把基频再压低到约 760~880Hz，整体更低沉。
-    // 用一组非谐模态 + 一点点带通噪声，避免每帧随机高频造成的玻璃感。
-    const f0 = (760 + Math.random() * 120) * k;
+    // 参考一段 CC0 台球录音做频谱：干净碰撞的主能量在 2.4–2.8kHz，
+    // 不是旧版假设的 760Hz；低频 200–500Hz 只是"体感"层。
+    // 用非谐模态 + 一点带通噪声，避免每帧随机高频造成玻璃感。
+    const f0 = (1450 + Math.random() * 350) * k;
 
     // 接触瞬态：带通噪声，短到几乎只是一个边缘
     const src = noiseSource(whiteNoise(), false);
@@ -287,20 +304,53 @@
     bp.Q.value = 0.9;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(0.07 + amp * 0.20, t + 0.001);
+    g.gain.linearRampToValueAtTime(0.05 + amp * 0.13, t + 0.001);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.016 + amp * 0.008);
     src.connect(bp); bp.connect(g); g.connect(sfxBus);
     src.start(t); src.stop(t + 0.05);
 
+    // 高频接触层：真实球碰撞的"嗒"有一小段 3–7kHz 的空气声；
+    // 只给 5–7ms，让声音有边缘，但不变成玻璃渣。
+    const hs = noiseSource(whiteNoise(), false);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(2600, t);
+    const hg = ctx.createGain();
+    hg.gain.setValueAtTime(0.0001, t);
+    hg.gain.linearRampToValueAtTime(0.025 + amp * 0.08, t + 0.0005);
+    hg.gain.exponentialRampToValueAtTime(0.0001, t + 0.006 + amp * 0.003);
+    hs.connect(hp); hp.connect(hg); hg.connect(sfxBus);
+    hs.start(t); hs.stop(t + 0.02);
+
     // 酚醛树脂球的模态：基频 + 三个非谐分音，越高越弱、衰减越快。
-    const modalGain = 0.16 + amp * 0.58;
+    const modalGain = 0.10 + amp * 0.36;
     mode(f0, t, 0.060, modalGain);
     mode(f0 * 1.51, t, 0.045, modalGain * 0.42);
     mode(f0 * 2.23, t, 0.032, modalGain * 0.17);
     mode(f0 * 3.02, t, 0.021, modalGain * 0.045);
+    mode(f0 * 4.05, t, 0.012, modalGain * 0.085);
+    mode(f0 * 5.37, t, 0.008, modalGain * 0.040);
 
-    // 球体的一点低频重量，让近距离听起来"实"
-    mode(255, t, 0.050, 0.035 + amp * 0.065);
+    // 低频"力道"：清脆的 2.4kHz 之外，必须有一层 100–350Hz 的闷响，
+    // 否则只剩"叮"，没有球撞球的"叭"。
+    const body = 0.08 + amp * 0.28;
+    mode(92, t, 0.115, body * 0.95);
+    mode(150, t, 0.090, body * 0.80);
+    mode(260, t, 0.062, body * 0.45);
+    mode(420, t, 0.040, body * 0.20);
+
+    // 低通噪声冲击：给低频一点"空气被挤出来"的厚度
+    const ls = noiseSource(whiteNoise(), false);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(450, t);
+    lp.frequency.exponentialRampToValueAtTime(120, t + 0.045);
+    const lg = ctx.createGain();
+    lg.gain.setValueAtTime(0.0001, t);
+    lg.gain.linearRampToValueAtTime(0.045 + amp * 0.13, t + 0.003);
+    lg.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
+    ls.connect(lp); lp.connect(lg); lg.connect(sfxBus);
+    ls.start(t); ls.stop(t + 0.08);
   }
 
   function sfxCushion(vol, rate) {
@@ -434,6 +484,20 @@
   let sheetNextTime = 0;
   let evIdx = 0;
   let evAnchor = 0;
+  let pendingAdvance = false;
+  let jazzCycles = 0;
+
+  function advanceTrack() {
+    const idx = TRACK_IDS.indexOf(trackId);
+    let next = TRACK_IDS[(idx + 1) % TRACK_IDS.length];
+    if (S.playMode === 'shuffle' && TRACK_IDS.length > 1) {
+      const pool = TRACK_IDS.filter(function (id) { return id !== trackId; });
+      next = pool[(Math.random() * pool.length) | 0];
+    }
+    pendingAdvance = false;
+    jazzCycles = 0;
+    setTrack(next);
+  }
 
   function trackList() {
     const out = [{ id: 'jazz', name: { en: 'Late Session', zh: '深夜爵士' } }];
@@ -452,6 +516,7 @@
     sheetBar = 0; sheetNextTime = 0;
     evIdx = 0; evAnchor = 0;
     musicStep = 0; nextStepTime = 0;
+    pendingAdvance = false; jazzCycles = 0;
     try { window.localStorage.setItem('snk.bgm.track', trackId); } catch (e) { /* ignore */ }
     if (ctx) startMusic();
     notify();
@@ -464,25 +529,38 @@
 
   function mtof(m) { return 440 * Math.pow(2, (m - 69) / 12); }
 
+  // 钢琴：加法合成。每个音 5 个谐波，高次谐波略偏高（非谐性），
+  // 各自独立衰减；力度决定亮度和音量。比原来的"双三角波"更像琴，
+  // 又不需要采样文件。
+  const PIANO_HARM = [
+    [1.000, 1.00, 1.00],
+    [2.003, 0.46, 1.55],
+    [3.008, 0.24, 2.10],
+    [4.017, 0.14, 2.70],
+    [5.031, 0.08, 3.40],
+  ];
   function pianoNote(midi, when, dur, gain) {
     const f = mtof(midi);
-    // 两个略微失谐的三角波 + 一个正弦，听起来像电钢琴
-    const a = osc('triangle', f, when, when + dur + 0.08);
-    const b = osc('triangle', f * 1.0025, when, when + dur + 0.08);
-    const c = osc('sine', f * 2, when, when + dur + 0.06);
+    const body = Math.max(0.10, Math.min(3.2, dur));
+    const vel = Math.max(0.15, Math.min(1, gain / 0.026));
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(2600, when);
-    lp.frequency.exponentialRampToValueAtTime(900, when + dur);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, when);
-    g.gain.linearRampToValueAtTime(gain, when + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
-    a.connect(lp); b.connect(lp); c.connect(lp);
-    lp.connect(g); g.connect(musicBus);
-    const cg = ctx.createGain();
-    cg.gain.value = 0.35;
-    c.connect(cg); cg.connect(g);
+    lp.frequency.setValueAtTime(900 + vel * 3200, when);
+    lp.frequency.exponentialRampToValueAtTime(600 + vel * 700, when + body);
+    lp.Q.value = 0.35;
+    lp.connect(musicBus);
+    for (let i = 0; i < PIANO_HARM.length; i++) {
+      const h = PIANO_HARM[i];
+      if (f * h[0] > 16000) continue;
+      const o = osc('sine', f * h[0], when, when + body + 0.12);
+      const g = ctx.createGain();
+      const a = h[1] * gain;
+      const decay = body / h[2];
+      g.gain.setValueAtTime(0.0001, when);
+      g.gain.linearRampToValueAtTime(a, when + 0.004 + i * 0.0015);
+      g.gain.exponentialRampToValueAtTime(0.0001, when + Math.max(0.05, decay));
+      o.connect(g); g.connect(lp);
+    }
   }
 
   function bassNote(midi, when, dur, gain) {
@@ -635,6 +713,8 @@
     let guard = 0;
     while (guard++ < 1400) {
       if (evIdx * 4 >= N) {
+        // 完整曲目播完一轮：单曲循环 / 顺序 / 随机由这里决定。
+        if (S.playMode !== 'loop') { pendingAdvance = true; break; }
         evAnchor += track._lastMs / 1000 + 2.0;
         evIdx = 0;
         if (evAnchor > horizon) break;
@@ -667,6 +747,7 @@
       scheduleSheetBar(track, track.bars[sheetBar % track.bars.length], sheetNextTime);
       sheetNextTime += barDur;
       sheetBar = (sheetBar + 1) % track.bars.length;
+      if (sheetBar === 0 && S.playMode !== 'loop') pendingAdvance = true;
     }
   }
 
@@ -686,6 +767,7 @@
       scheduleStep(step, when);
       nextStepTime += EIGHTH;
       musicStep = (musicStep + 1) % STEPS;
+      if (musicStep === 0 && ++jazzCycles >= 4 && S.playMode !== 'loop') pendingAdvance = true;
     }
   }
 
@@ -699,6 +781,7 @@
   function musicTicker() {
     if (!S.on || !S.music || ducked) { musicTimer = null; return; }
     musicTick();
+    if (pendingAdvance) advanceTrack();
     musicTimer = setTimeout(musicTicker, 55);
   }
 
@@ -722,7 +805,7 @@
     cityLp.type = 'lowpass';
     cityLp.frequency.value = 300;
     const cityGain = ctx.createGain();
-    cityGain.gain.value = 0.10;
+    cityGain.gain.value = S.amb.city ? 0.10 : 0;
     const cityPan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
     city.connect(cityLp); cityLp.connect(cityGain);
     if (cityPan) { cityPan.pan.value = -0.15; cityGain.connect(cityPan); cityPan.connect(ambBus); }
@@ -734,7 +817,7 @@
     roomBp.frequency.value = 480;
     roomBp.Q.value = 0.55;
     const roomGain = ctx.createGain();
-    roomGain.gain.value = 0.018;
+    roomGain.gain.value = S.amb.chatter ? 0.018 : 0;
     const roomPan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
     room.connect(roomBp); roomBp.connect(roomGain);
     if (roomPan) { roomPan.pan.value = 0.12; roomGain.connect(roomPan); roomPan.connect(ambBus); }
@@ -754,12 +837,13 @@
     if (ambNodes.roomPan) ambNodes.roomPan.pan.linearRampToValueAtTime(-0.25 + Math.random() * 0.5, t + 7);
     // 室内人声像涨潮退潮一样缓慢起伏
     if (ambNodes.roomGain) {
-      ambNodes.roomGain.gain.setTargetAtTime(0.012 + Math.random() * 0.020, t, 3.5);
+      const base = S.amb.chatter ? (0.012 + Math.random() * 0.020) : 0;
+      ambNodes.roomGain.gain.setTargetAtTime(base, t, 3.5);
     }
   }
 
   function startAmbience() {
-    if (!ensureCtx() || !S.on) return;
+    if (!ensureCtx() || !S.on || !S.ambOn) return;
     buildAmbience();
     if (ambDriftTimer) clearInterval(ambDriftTimer);
     ambDriftTimer = setInterval(driftAmbience, 8500);
@@ -776,7 +860,7 @@
     if (ambTimer) clearTimeout(ambTimer);
     ambTimer = setTimeout(function () {
       ambTimer = null;
-      if (S.on && !ducked && unlocked) playAmbientOneShot();
+      if (S.on && S.ambOn && !ducked && unlocked) playAmbientOneShot();
       scheduleAmbient();
     }, 22000 + Math.random() * 42000);
   }
@@ -790,51 +874,57 @@
     return p;
   }
 
-  function synthHorn(t, dest) {
-    const dur = 1.1 + Math.random() * 1.2;
-    const base = 210 + Math.random() * 160;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(0.045, t + 0.08);
-    g.gain.setValueAtTime(0.045, t + dur * 0.6);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  // 真实轿车喇叭：两只喇叭约 400Hz + 500Hz（大三度），叠加少量奇次谐波，
+  // 20ms 起音、尾部轻微下滑；远处再被空气吸收成闷响。
+  function hornVoice(t, base, dur, gain, dest, far) {
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = 1500;
-    g.connect(lp); lp.connect(dest);
-    for (const k of [1, 1.25, 1.5]) {
-      const o = osc('sawtooth', base * k, t, t + dur + 0.05);
-      o.frequency.linearRampToValueAtTime(base * k * 0.94, t + dur);
-      const og = ctx.createGain();
-      og.gain.value = k === 1 ? 0.55 : 0.28;
-      o.connect(og); og.connect(g);
+    lp.frequency.setValueAtTime(far ? 900 : 2400, t);
+    if (!far) lp.frequency.exponentialRampToValueAtTime(1500, t + dur);
+    lp.Q.value = 0.6;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 180;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.022);
+    g.gain.setValueAtTime(gain, t + Math.max(0.05, dur * 0.72));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.05);
+    hp.connect(g); g.connect(lp); lp.connect(dest);
+    // 二音喇叭：基频 + 大三度，各带 1/2/3 次谐波
+    const tones = [base, base * 1.26];
+    for (let i = 0; i < tones.length; i++) {
+      const f = tones[i];
+      for (let k = 1; k <= 3; k++) {
+        if (f * k > 5000) continue;
+        const o = osc('sine', f * k, t, t + dur + 0.08);
+        // 车喇叭经过时有很轻的音高下滑（多普勒/司机松手）
+        o.frequency.linearRampToValueAtTime(f * k * 0.985, t + dur);
+        const og = ctx.createGain();
+        og.gain.value = (k === 1 ? 0.55 : (k === 2 ? 0.22 : 0.10)) * (i === 0 ? 1 : 0.82);
+        o.connect(og); og.connect(hp);
+      }
     }
   }
 
-  // 单声短促喇叭：square/saw 经低通，像远处车辆
+  function synthHorn(t, dest) {
+    const dur = 0.9 + Math.random() * 0.9;
+    const base = 390 + Math.random() * 70;
+    hornVoice(t, base, dur, 0.055, dest, false);
+  }
+
+  // 单声短促喇叭：双音 + 低通，像真实轿车
   function carBeep(t, base, dur, pan, vol) {
     const p = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
-    if (p) { p.pan.value = pan; p.connect(ambBus); }
+    if (p) { p.pan.setValueAtTime(pan, t); p.connect(ambBus); }
     const out = p || ambBus;
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 1800;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(vol, t + 0.015);
-    g.gain.setValueAtTime(vol, t + Math.max(0.04, dur * 0.65));
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    lp.connect(g); g.connect(out);
-    const o = osc('square', base, t, t + dur + 0.03);
-    const o2 = osc('sawtooth', base * 1.5, t, t + dur + 0.03);
-    const g2 = ctx.createGain();
-    g2.gain.value = 0.35;
-    o.connect(lp); o2.connect(g2); g2.connect(lp);
-    // 播完把一次性 panner 从总线摘掉，长时间挂机不会积累节点
+    hornVoice(t, base, dur, vol, out, vol < 0.018);
     if (p) {
-      o.onended = function () {
+      // 播完把一次性 panner 从总线摘掉，长时间挂机不会积累节点
+      const kill = setTimeout(function () {
         try { p.disconnect(); } catch (e) { /* ignore */ }
-      };
+      }, (dur + 0.4) * 1000);
+      if (kill && kill.unref) kill.unref();
     }
   }
 
@@ -857,25 +947,38 @@
 
   // 卡车低音气喇叭
   function synthAirHorn(t, dest) {
-    const dur = 1.2 + Math.random() * 0.8;
+    const dur = 1.1 + Math.random() * 0.7;
+    hornVoice(t, 245, dur, 0.050, dest, false);
+  }
+
+  // 欧陆双音警笛：高低两个音来回切，比连续滑音更像真实警车。
+  function synthSirenHiLo(t, dest) {
+    const dur = 3.0 + Math.random() * 1.2;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(0.045, t + 0.08);
-    g.gain.setValueAtTime(0.045, t + dur * 0.7);
+    g.gain.linearRampToValueAtTime(0.020, t + 0.18);
+    g.gain.setValueAtTime(0.020, t + dur - 0.25);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass'; lp.frequency.value = 900;
-    g.connect(lp); lp.connect(dest);
-    for (const f of [170, 226, 285]) {
-      const o = osc('sawtooth', f, t, t + dur + 0.05);
-      o.frequency.linearRampToValueAtTime(f * 0.965, t + dur);
-      const og = ctx.createGain();
-      og.gain.value = 0.35;
-      o.connect(og); og.connect(g);
+    lp.type = 'lowpass';
+    lp.frequency.value = 2200;
+    lp.Q.value = 0.7;
+    const o = osc('sine', 660, t, t + dur + 0.05);
+    const step = 0.32;
+    for (let i = 0; t + i * step < t + dur - 0.1; i++) {
+      const tt = t + i * step;
+      o.frequency.setValueAtTime(i % 2 ? 660 : 880, tt);
+      o.frequency.setValueAtTime(i % 2 ? 660 : 880, tt + step * 0.72);
     }
+    const o2 = osc('triangle', 1320, t, t + dur + 0.05);
+    const g2 = ctx.createGain();
+    g2.gain.value = 0.12;
+    o.connect(lp); o2.connect(g2); g2.connect(lp); lp.connect(g); g.connect(dest);
   }
 
   function synthSiren(t, dest) {
+    // 保留两种：双音（更真实）和慢滑音。随机出现，避免每次一模一样。
+    if (Math.random() < 0.6) { synthSirenHiLo(t, dest); return; }
     const dur = 3.2 + Math.random() * 1.5;
     const o = osc('sine', 620, t, t + dur);
     const g = ctx.createGain();
@@ -883,6 +986,8 @@
     g.gain.linearRampToValueAtTime(0.022, t + 0.25);
     g.gain.setValueAtTime(0.022, t + dur - 0.3);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 2400;
     const cycles = 2;
     for (let i = 0; i < cycles; i++) {
       const t0 = t + i * dur / cycles;
@@ -890,7 +995,7 @@
       o.frequency.linearRampToValueAtTime(1250, t0 + dur / cycles * 0.45);
       o.frequency.linearRampToValueAtTime(600, t0 + dur / cycles * 0.9);
     }
-    o.connect(g); g.connect(dest);
+    o.connect(lp); lp.connect(g); g.connect(dest);
   }
 
   function synthMurmur(t, dest) {
@@ -977,23 +1082,36 @@
       const we = function (kind) {
         if (SNK.render3d && SNK.render3d.windowEvent) SNK.render3d.windowEvent(kind, 0);
       };
+      // 逐项开关：关掉的那一类直接不排，随机下一次再抽别的。
+      const onKind = function (kind) {
+        if (kind === 'person') return S.amb.chatter;
+        if (kind === 'car') return S.amb.cars;
+        if (kind === 'horn') return S.amb.horns;
+        if (kind === 'siren') return S.amb.sirens;
+        return S.amb.city;                       // bird / insect
+      };
+      const fire = function (kind, fn) {
+        if (!onKind(kind)) return;
+        we(kind === 'horn' ? 'car' : kind);
+        fn();
+      };
       if (eff === 'day') {
-        if (r < 0.34) { we('bird'); synthBird(t, dest); }
-        else if (r < 0.62) { we('person'); synthMurmur(t, dest); }
-        else if (r < 0.82) { we('car'); synthTraffic(t); }
-        else { we('car'); synthHornShort(t, dest); }
+        if (r < 0.34) fire('bird', function () { synthBird(t, dest); });
+        else if (r < 0.62) fire('person', function () { synthMurmur(t, dest); });
+        else if (r < 0.82) fire('car', function () { synthTraffic(t); });
+        else fire('horn', function () { synthHornShort(t, dest); });
       } else if (eff === 'night') {
-        if (r < 0.34) synthInsects(t, dest);
-        else if (r < 0.52) { we('bird'); synthBird(t, dest); }
-        else if (r < 0.68) { we('person'); synthMurmur(t, dest); }
-        else if (r < 0.84) { we('car'); synthTraffic(t); }        // 夜里远处车流
-        else { we('siren'); synthSiren(t, dest); }                 // 远处警笛
-      } else if (r < 0.12) { we('car'); synthHorn(t, dest); }           // 远处长喇叭
-      else if (r < 0.38) { we('car'); synthTraffic(t); }         // 堵车：噼噼叭叭
-      else if (r < 0.48) { we('car'); synthHornShort(t, dest); } // 近距离双音
-      else if (r < 0.56) { we('car'); synthAirHorn(t, dest); }   // 卡车气喇叭
-      else if (r < 0.68) { we('siren'); synthSiren(t, dest); }   // 警笛 = 红蓝灯
-      else { we('person'); synthMurmur(t, dest); }                // 低声交谈
+        if (r < 0.34) fire('bird', function () { synthInsects(t, dest); });
+        else if (r < 0.52) fire('bird', function () { synthBird(t, dest); });
+        else if (r < 0.68) fire('person', function () { synthMurmur(t, dest); });
+        else if (r < 0.84) fire('car', function () { synthTraffic(t); });
+        else fire('siren', function () { synthSiren(t, dest); });
+      } else if (r < 0.12) fire('horn', function () { synthHorn(t, dest); });
+      else if (r < 0.38) fire('car', function () { synthTraffic(t); });
+      else if (r < 0.48) fire('horn', function () { synthHornShort(t, dest); });
+      else if (r < 0.56) fire('horn', function () { synthAirHorn(t, dest); });
+      else if (r < 0.68) fire('siren', function () { synthSiren(t, dest); });
+      else fire('person', function () { synthMurmur(t, dest); });
       if (dest && dest !== ambBus) {
         setTimeout(function () {
           try { dest.disconnect(); } catch (e) { /* ignore */ }
@@ -1188,7 +1306,7 @@
       if (!ready || !S.on || ducked || !unlocked || !ctx) return false;
       return ctx.state === 'running';
     },
-    ambientActive: function () { return !!(S.on && ambBuilt && !ducked); },
+    ambientActive: function () { return !!(S.on && S.ambOn && ambBuilt && !ducked); },
     setEnabled: function (on) {
       S.on = !!on;
       save();
@@ -1200,6 +1318,50 @@
       S.vol = clamp01(Number(v) || 0);
       save();
       refreshBusLevels();
+      notify();
+    },
+    musicVolume: function () { return S.musicVol; },
+    setMusicVolume: function (v) {
+      S.musicVol = clamp01(Number(v) || 0);
+      save();
+      refreshBusLevels();
+      notify();
+    },
+    ambVolume: function () { return S.ambVol; },
+    setAmbVolume: function (v) {
+      S.ambVol = clamp01(Number(v) || 0);
+      save();
+      refreshBusLevels();
+      notify();
+    },
+    ambEnabled: function () { return S.ambOn; },
+    setAmbEnabled: function (on) {
+      S.ambOn = !!on;
+      save();
+      if (S.ambOn && S.on && unlocked) startAmbience(); else stopAmbience();
+      refreshBusLevels();
+      notify();
+    },
+    ambientFlags: function () {
+      return { city: S.amb.city, chatter: S.amb.chatter, cars: S.amb.cars,
+        horns: S.amb.horns, sirens: S.amb.sirens };
+    },
+    setAmbientFlag: function (key, on) {
+      if (!(key in S.amb)) return;
+      S.amb[key] = !!on;
+      // 连续底噪要立刻生效，不等下一次 drift
+      if (ambNodes) {
+        if (key === 'city') ambNodes.cityGain.gain.setTargetAtTime(on ? 0.10 : 0, ctx.currentTime, 0.4);
+        if (key === 'chatter') ambNodes.roomGain.gain.setTargetAtTime(on ? 0.018 : 0, ctx.currentTime, 0.4);
+      }
+      save();
+      notify();
+    },
+    playMode: function () { return S.playMode; },
+    setPlayMode: function (m) {
+      if (m !== 'loop' && m !== 'seq' && m !== 'shuffle') return;
+      S.playMode = m;
+      save();
       notify();
     },
     duck: function (on) {

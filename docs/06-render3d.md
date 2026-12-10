@@ -29,9 +29,10 @@
 
 ### 第一人称（camFP）
 
-- 瞄准位：母球后方 45cm、眼高 1.10m；
-- 需要架杆时后撤到 75cm；
-- 击球后升到 1.80m，在球面轨道上绕台观察；
+- 瞄准位：母球后方 45cm、眼高 1.10m；需要架杆时后撤到 75cm；
+- 瞄准时按住 `B`（手机 `Fine` 拖动）原地环视/升降 1.10–2.00m，出杆角不变；
+- 击球后 0.62s 原地升到 2.00m，位置不动；球在动时只转镜头保持母球在
+  画面中央 70%；停球后原地自由环视，下一杆平滑回位；
 - 手机 3D Orbit / 第一人称下，`canvas3d` 铺满视口，相机按输入画布
   (`#gc`) 的台面尺寸反算正交视锥，使台面保持原来大小，房间填满两侧。
 
@@ -378,8 +379,11 @@ three.js r149 默认色彩管理会把 sRGB 贴图二次提亮。项目里：
 - `renderer.toneMapping = ACESFilmicToneMapping`，`exposure = 0.92`。
 - `buildEnvironment()` 画等距柱状图 → `PMREMGenerator` → `scene.environment`。
   环境图整体压暗，避免 IBL 把房间漫反射抬成白天。
-- 吊灯灯泡用 >1 的 MeshBasic 颜色，蜡烛 `emissiveIntensity=2.0`。
+- 吊灯灯泡用 >1 的 MeshBasic 颜色；蜡烛火苗是暖色 MeshBasic + 一盏短距
+  PointLight，火光由 `flickerLights` 摇。
 - 没有 bloom 后处理（vendor 只有 three 核心库）。
 - `clampCameraToRoom(cam)`：墙/地面/吧台盒/钢琴圆柱/`cafeColliders`；
   天花板不封顶（竖屏全屏需要屋顶上方俯拍）。调用点在 `lookAt` 之前。
+- `updateLampOcclusion(lastRenderCamera)`：相机进入吊灯 420px 球体时只隐藏
+  那盏灯的可见部分，SpotLight 继续照台面。
 

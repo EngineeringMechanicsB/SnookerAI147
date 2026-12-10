@@ -83,8 +83,9 @@ BGM 仍然没有任何音频文件，但已经不是一个固定循环：
   由引擎自动配伴奏。适合原创或短曲。
 - **完整曲目**：公有领域 MIDI 转成 `unit:'ms'` 的 `events`（每音
   `[midi, startMs, durMs, velocity]`），整首播放、循环。
-- 15 首：9 首完整公有领域 + 5 首原创 + 程序爵士。点 3D 钢琴打开
-  `#songOverlay` 选曲；`SNK.bgm.setTrack(id)` 切换并持久化。
+- 20 首：14 首完整公有领域 + 5 首原创 + 程序爵士。点 3D 钢琴打开
+  声音子菜单的音乐页；点窗户打开环境页；HUD“声音”打开总览。
+  `SNK.bgm.setTrack(id)` 切换并持久化。
 
 引擎细节（三种格式、调度、加曲、坑）见
 [docs/ai/03-audio-music.md](ai/03-audio-music.md)。这里只记设计取舍：
@@ -93,7 +94,8 @@ BGM 仍然没有任何音频文件，但已经不是一个固定循环：
 - 完整曲目保留 MIDI 的绝对时间（含速度变化），所以比“按拍子循环”的
   写谱曲目更接近原曲。
 - 没有用采样包/音频文件，和离线单页目标一致；代价是钢琴音色是合成器，
-  不是真钢琴录音。
+  不是真钢琴录音。2026-12 起钢琴用 5 个带轻微非谐性的正弦谐波、独立衰减
+  和力度亮度；轿车喇叭用约 400+500Hz 双音 + 谐波 + 距离低通，不再是方波玩具。
 
 ## 7. 环境声
 
@@ -105,15 +107,21 @@ BGM 仍然没有任何音频文件，但已经不是一个固定循环：
 单次喇叭/警笛/人声用 `StereoPanner` 做左右扫动，音量包络模拟由远到近
 再远去。底噪也做缓慢左右漂移。
 
-## 8. 声音开关与 BGM 独立开关
+## 8. 声音子菜单
 
-两个按钮：
+HUD 只留一个“声音”按钮，打开 `#songOverlay` 的三个 tab：
 
-- `Sound`：总开关，控制 AudioContext 的整体启用/静音；
-- `BGM`：只控制背景音乐，不影响击球、碰撞、落袋、环境声和胜利欢呼。
+- **总览**：总开关、主音量；
+- **音乐**：音乐开关、音乐音量、单曲循环 / 顺序 / 随机、曲目列表；
+- **环境**：环境声开关、环境音量、城市底噪 / 室内人声 / 车流 / 汽车喇叭 /
+  警笛逐项开关，以及圆形时间钮（自动/白天/傍晚/夜晚）。
+- 手机音乐页是播放器布局：上方歌单滚动，底部固定播放/暂停、循环模式、
+  音量；横屏不会再把底部控制压到关闭按钮下面。
 
-状态存 `snk.audio.v2` 的 `{on, music, vol}`。`BGM Off` 会停掉 music timer 并把
-music bus 拉到 0；`BGM On` 在总开关已开且 AudioContext 已解锁时重新启动。
+3D 场景里钢琴 → 音乐页，窗户 → 环境页；2D/手机顶视仍可从 HUD 进。
+状态存 `snk.audio.v2` 的
+`{on, music, vol, musicVol, ambVol, ambOn, playMode, amb}`；旧存档缺字段时
+用默认值（环境音量默认 0.65）。关掉警笛后，对应的红蓝警灯事件也不再触发。
 
 ## 9. 声音开关
 
@@ -188,6 +196,11 @@ music bus 拉到 0；`BGM On` 在总开关已开且 AudioContext 已解锁时重
 | `clair-de-lune.js` | 月光（德彪西） | 完整 MIDI |
 | `moonlight.js` | 月光奏鸣曲（第一乐章） | 完整 MIDI |
 | `entertainer.js` | 演艺人 | 完整 MIDI |
+| `gymnopedie-2.js` | 裸体圆舞曲 No.2 | 完整 MIDI |
+| `gymnopedie-3.js` | 裸体圆舞曲 No.3 | 完整 MIDI |
+| `gnossienne-2.js` | 玄秘曲 No.2 | 完整 MIDI |
+| `gnossienne-3.js` | 玄秘曲 No.3 | 完整 MIDI |
+| `chopin-nocturne-op9-no1.js` | 肖邦夜曲 Op.9 No.1 | 完整 MIDI |
 
 公有领域曲目的 MIDI 来源：Mutopia Project、Pianovera（CC0）。
 转写脚本在 `tmp/midi2js.py` / `tmp/gen_tracks.py`。
