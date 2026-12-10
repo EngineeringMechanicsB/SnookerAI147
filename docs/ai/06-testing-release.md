@@ -152,7 +152,7 @@ MSYS2_ARG_CONV_EXCL='*' adb push dist/mobile-test/. /sdcard/Download/SnookerAI14
 ## 7. 备份与 Git
 
 - 没有版本控制的项目，改前复制到 `backup/<日期>-<主题>/`。
-- `.git` 已于 2026-12-09 从远端接回，远端 main 最新 `28c2cf8`。发布前先 `git status`；`backup/`、`dist/`、`tmp/`、`index.original.html`、`screenshot.jpg` 已在 `.gitignore`。
+- `.git` 已于 2026-12-09 从远端接回，远端 main 以 `git log -1` 为准。发布前先 `git status`；`backup/`、`dist/`、`tmp/`、`index.original.html`、`screenshot.jpg` 已在 `.gitignore`。
 - 不自动 push，除非用户明确要求。
 
 ## 8. 文件大小 / 资源
